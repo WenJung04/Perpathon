@@ -30,27 +30,16 @@ Versions this repo was set up with:
 
 ### 2. Build and test
 
-The repo lives on Windows, so from PowerShell or Git Bash run commands through WSL:
+The repo lives on Windows, so run the scripts through WSL from PowerShell or Git Bash:
 
 ```bash
-wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && <command>'
+wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/build.sh'
+wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/test.sh'
 ```
 
-`llvm-objcopy` (run by `anchor build` as its last step) fails with "Operation not permitted" when its output is on `/mnt/c`, because WSL mounts that drive as root-owned. Point Cargo's target directory at the Linux filesystem instead:
+- `scripts/build.sh` runs `anchor build` (extra arguments pass through), then copies `perpathon.so`, the program keypair, `idl/perpathon.json` and `types/perpathon.ts` into `./target/{deploy,idl,types}/`.
+- `scripts/test.sh` runs `build.sh`, then `cargo test` (the template's LiteSVM tests). Extra arguments pass through to `cargo test`, e.g. `./scripts/test.sh -p perpathon --test spike_pm_amm`.
 
-```bash
-export CARGO_TARGET_DIR=$HOME/perpathon-target
+Why scripts: `/mnt/c` is a root-owned mount here, so `llvm-objcopy` (the last step of `anchor build`) cannot write `target/deploy` on it ("Operation not permitted"). The scripts build into `$HOME/perpathon-target` on the Linux filesystem (override with `CARGO_TARGET_DIR`) and copy the results back. Do not run bare `anchor build` or `cargo test` on `/mnt/c`.
 
-anchor build   # writes deploy/perpathon.so, idl/perpathon.json, types/perpathon.ts under $CARGO_TARGET_DIR
-cargo test     # LiteSVM tests (the template's `[scripts] test`); needs a prior anchor build
-```
-
-The program keypair is `$CARGO_TARGET_DIR/deploy/perpathon-keypair.json`. The first build in a fresh target directory generates a new random keypair, so copy the original in before building, or `declare_id!` and `Anchor.toml` stop matching it:
-
-```bash
-mkdir -p $CARGO_TARGET_DIR/deploy
-cp /mnt/c/Perpathon/target/deploy/perpathon-keypair.json $CARGO_TARGET_DIR/deploy/
-anchor keys list   # must print the id in declare_id! and Anchor.toml
-```
-
-Keypairs and wallets are never committed (`target/`, `.keys/` and `.env*` are git-ignored). Back the program keypair up before you deploy.
+The program ID `2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq` comes from a program keypair backed up at `.keys/perpathon-program-keypair.json`. `build.sh` seeds it into a fresh target directory, so a `cargo clean` or a new target dir does not change the ID. Keypairs and wallets are never committed (`target/`, `.keys/` and `.env*` are git-ignored); keep a copy of that file elsewhere before deploying.
