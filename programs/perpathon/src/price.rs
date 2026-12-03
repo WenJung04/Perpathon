@@ -1,13 +1,15 @@
 //! Oracle prices: reads the three Pyth `PriceUpdateV2` accounts into e6 marks.
 //!
-//! An update is only trusted when it was posted by the Pyth Receiver program
-//! (the owner check `Account<PriceUpdateV2>` performs), is fully verified,
-//! carries the expected feed ID and is at most `MAX_PRICE_AGE_SECS` old.
+//! An update is only trusted when it sits at the market's pinned push-oracle
+//! feed account (the `address` constraints of the instructions' accounts), was
+//! posted by the Pyth Receiver program (the owner check
+//! `Account<PriceUpdateV2>` performs), is fully verified, carries the expected
+//! feed ID and is at most `MAX_PRICE_AGE_SECS` old.
 
 use anchor_lang::prelude::*;
 use pyth_solana_receiver_sdk::{
     error::GetPriceError,
-    price_update::{get_feed_id_from_hex, PriceUpdateV2},
+    price_update::{FeedId, PriceUpdateV2},
 };
 
 use crate::{
@@ -28,16 +30,15 @@ pub fn read_marks(
     clock: &Clock,
 ) -> Result<[i64; NUM_MARKETS]> {
     Ok([
-        read_mark(sol, SOL_USD_FEED_ID, clock)?,
-        read_mark(btc, BTC_USD_FEED_ID, clock)?,
-        read_mark(eth, ETH_USD_FEED_ID, clock)?,
+        read_mark(sol, &SOL_USD_FEED_ID, clock)?,
+        read_mark(btc, &BTC_USD_FEED_ID, clock)?,
+        read_mark(eth, &ETH_USD_FEED_ID, clock)?,
     ])
 }
 
-fn read_mark(update: &PriceUpdateV2, feed_id_hex: &str, clock: &Clock) -> Result<i64> {
-    let feed_id = get_feed_id_from_hex(feed_id_hex).map_err(price_error)?;
+fn read_mark(update: &PriceUpdateV2, feed_id: &FeedId, clock: &Clock) -> Result<i64> {
     let price = update
-        .get_price_no_older_than(clock, MAX_PRICE_AGE_SECS.unsigned_abs(), &feed_id)
+        .get_price_no_older_than(clock, MAX_PRICE_AGE_SECS.unsigned_abs(), feed_id)
         .map_err(price_error)?;
     let mark = normalize_price(price.price, price.exponent)?;
     require!(mark > 0, PerpathonError::InvalidPrice);
@@ -61,12 +62,12 @@ mod tests {
 
     use super::*;
 
-    fn update(feed_id_hex: &str, price: i64, exponent: i32) -> PriceUpdateV2 {
+    fn update(feed_id: FeedId, price: i64, exponent: i32) -> PriceUpdateV2 {
         PriceUpdateV2 {
             write_authority: Pubkey::default(),
             verification_level: VerificationLevel::Full,
             price_message: PriceFeedMessage {
-                feed_id: get_feed_id_from_hex(feed_id_hex).unwrap(),
+                feed_id,
                 price,
                 conf: 0,
                 exponent,
@@ -105,9 +106,8 @@ mod tests {
     }
 
     #[test]
-    fn feed_constants_are_valid_and_distinct() {
-        let ids = [SOL_USD_FEED_ID, BTC_USD_FEED_ID, ETH_USD_FEED_ID]
-            .map(|hex| get_feed_id_from_hex(hex).unwrap());
+    fn feed_constants_are_distinct() {
+        let ids = [SOL_USD_FEED_ID, BTC_USD_FEED_ID, ETH_USD_FEED_ID];
         assert_ne!(ids[0], ids[1]);
         assert_ne!(ids[0], ids[2]);
         assert_ne!(ids[1], ids[2]);

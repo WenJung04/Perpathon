@@ -26,8 +26,9 @@ use {
     litesvm_token::{get_spl_account, spl_token, CreateAssociatedTokenAccount, MintTo},
     perpathon::{
         constants::{
-            BTC_USD_FEED_ID, ETH_USD_FEED_ID, LEAGUE_SEED, MARKET_AUTH_SEED, MARKET_BTC,
-            MARKET_ETH, MARKET_SOL, NUM_MARKETS, SOL_USD_FEED_ID,
+            BTC_PRICE_FEED, BTC_USD_FEED_ID, ETH_PRICE_FEED, ETH_USD_FEED_ID, LEAGUE_SEED,
+            MARKET_AUTH_SEED, MARKET_BTC, MARKET_ETH, MARKET_SOL, NUM_MARKETS, SOL_PRICE_FEED,
+            SOL_USD_FEED_ID,
         },
         errors::PerpathonError,
         pm_amm::{self, types::SwapDirection},
@@ -35,7 +36,7 @@ use {
         CreateLeagueParams,
     },
     pyth_solana_receiver_sdk::price_update::{
-        get_feed_id_from_hex, FeedId, PriceFeedMessage, PriceUpdateV2, VerificationLevel,
+        FeedId, PriceFeedMessage, PriceUpdateV2, VerificationLevel,
     },
     solana_compute_budget_interface::ComputeBudgetInstruction,
     solana_keypair::Keypair,
@@ -61,8 +62,9 @@ pub const START_CLOCK_UNIX_TS: i64 = 1_796_342_400;
 /// with the same creator.
 pub const DEFAULT_LEAGUE_ID: u64 = 1;
 
-/// The Pyth Solana Receiver program, owner of every `PriceUpdateV2` account.
-/// It is not deployed in the SVM: price accounts are written directly.
+/// The Pyth Solana Receiver program (`rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`),
+/// owner of every `PriceUpdateV2` account. Neither it nor the push oracle is
+/// deployed in the SVM: price accounts are written directly.
 pub const PYTH_RECEIVER_ID: Pubkey = pyth_solana_receiver_sdk::ID;
 
 /// `TestEnv::new` starts every market at these prices (SOL, BTC, ETH), in USD.
@@ -359,9 +361,9 @@ impl TestEnv {
         self.send(&[ix], &[])
     }
 
-    /// Publishes the price of `market` (USD x 1e6) at the market's test price
-    /// account, as a fully verified update: exponent -8, tiny confidence,
-    /// posted in the current slot.
+    /// Publishes the price of `market` (USD x 1e6) at the market's pinned
+    /// push-oracle feed account, as a fully verified update: exponent -8,
+    /// tiny confidence, posted in the current slot.
     pub fn set_price(&mut self, market: u8, price_e6: i64, publish_ts: i64) {
         self.set_price_account(
             price_address(market),
@@ -477,7 +479,16 @@ impl TestEnv {
         league: Pubkey,
         slot: u8,
     ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
-        let [sol_price, btc_price, eth_price] = price_addresses();
+        self.try_liquidate_with_prices(league, slot, price_addresses())
+    }
+
+    /// `try_liquidate` with explicit `[sol, btc, eth]` price accounts.
+    pub fn try_liquidate_with_prices(
+        &mut self,
+        league: Pubkey,
+        slot: u8,
+        [sol_price, btc_price, eth_price]: [Pubkey; NUM_MARKETS],
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
         let ix = Instruction::new_with_bytes(
             perpathon::ID,
             &perpathon::instruction::Liquidate { slot }.data(),
@@ -508,14 +519,30 @@ impl TestEnv {
         &mut self,
         league: Pubkey,
     ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
-        let ix = self.run_checkpoint_ix(league);
+        self.try_run_checkpoint_with_prices(league, price_addresses())
+    }
+
+    /// `try_run_checkpoint` with explicit `[sol, btc, eth]` price accounts.
+    pub fn try_run_checkpoint_with_prices(
+        &mut self,
+        league: Pubkey,
+        prices: [Pubkey; NUM_MARKETS],
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let ix = self.run_checkpoint_ix_with_prices(league, prices);
         self.send(&[ix], &[])
     }
 
     /// The bare `run_checkpoint` instruction, for tests that add a compute
     /// budget instruction in front of it.
     pub fn run_checkpoint_ix(&self, league: Pubkey) -> Instruction {
-        let [sol_price, btc_price, eth_price] = price_addresses();
+        self.run_checkpoint_ix_with_prices(league, price_addresses())
+    }
+
+    fn run_checkpoint_ix_with_prices(
+        &self,
+        league: Pubkey,
+        [sol_price, btc_price, eth_price]: [Pubkey; NUM_MARKETS],
+    ) -> Instruction {
         Instruction::new_with_bytes(
             perpathon::ID,
             &perpathon::instruction::RunCheckpoint {}.data(),
@@ -944,10 +971,15 @@ pub fn musdc_ata(owner: &Pubkey) -> Pubkey {
     get_associated_token_address(owner, &MUSDC)
 }
 
-/// Fixed address of `market`'s price account in the test SVM.
+/// `market`'s price account: the pinned Pyth push-oracle feed account, the
+/// only one the program accepts.
 pub fn price_address(market: u8) -> Pubkey {
-    assert!(usize::from(market) < NUM_MARKETS, "no such market {market}");
-    Pubkey::new_from_array([0xA0 + market; 32])
+    match market {
+        MARKET_SOL => SOL_PRICE_FEED,
+        MARKET_BTC => BTC_PRICE_FEED,
+        MARKET_ETH => ETH_PRICE_FEED,
+        _ => panic!("no such market {market}"),
+    }
 }
 
 /// `[sol, btc, eth]` price account addresses, the order `trade` and
@@ -958,13 +990,12 @@ pub fn price_addresses() -> [Pubkey; NUM_MARKETS] {
 
 /// The Pyth feed ID of `market`'s USD price.
 pub fn feed_id_of(market: u8) -> FeedId {
-    let hex = match market {
+    match market {
         MARKET_SOL => SOL_USD_FEED_ID,
         MARKET_BTC => BTC_USD_FEED_ID,
         MARKET_ETH => ETH_USD_FEED_ID,
         _ => panic!("no such market {market}"),
-    };
-    get_feed_id_from_hex(hex).expect("valid feed id constant")
+    }
 }
 
 /// A fully verified update with exponent -8 and a small confidence interval.

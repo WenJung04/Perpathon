@@ -132,11 +132,73 @@ fn wrong_feed_rejected() {
         PerpathonError::WrongPriceFeed,
     );
 
-    // The check is the feed ID, not the address: the right feed anywhere works.
-    let elsewhere = Pubkey::new_unique();
-    env.set_price_account(elsewhere, feed_id_of(MARKET_SOL), 100_000_000, env.now());
-    env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, [elsewhere, btc, eth])
-        .expect("a SOL feed at another address is a valid SOL price");
+    // The pinned SOL account itself carrying another feed: the feed ID is
+    // still checked behind the address.
+    let now = env.now();
+    env.set_price_account(sol, feed_id_of(MARKET_BTC), 100_000_000, now);
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
+        PerpathonError::WrongPriceFeed,
+    );
+    assert_eq!(env.league(league).trade_count, 0);
+}
+
+/// Prices come only from the Pyth push-oracle feed accounts at their pinned
+/// addresses. A fully verified update for the right feed, recent enough but
+/// at any other address, is refused: otherwise the caller could pick which
+/// update in the 60 s window marks a fill, a liquidation or a checkpoint.
+#[test]
+fn price_accounts_are_pinned() {
+    let (mut env, league, alice, _bob) = live_league();
+    let now = env.now();
+
+    // Each of the three accounts: the same feed and price, published now,
+    // only at another address.
+    for market in [MARKET_SOL, MARKET_BTC, MARKET_ETH] {
+        let elsewhere = Pubkey::new_unique();
+        let usd = DEFAULT_PRICES_USD[usize::from(market)];
+        env.set_price_account(elsewhere, feed_id_of(market), usd * 1_000_000, now);
+        let mut prices = price_addresses();
+        prices[usize::from(market)] = elsewhere;
+        assert_anchor_err(
+            env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, prices),
+            PerpathonError::WrongPriceFeed,
+        );
+    }
+    assert_eq!(env.league(league).trade_count, 0);
+
+    // Alice is 19x long at 100: healthy at the pinned price. An update from
+    // 30 s ago, kept at another address, still shows SOL at 95.5, where she
+    // would be liquidatable; a rival cannot liquidate her with it.
+    set_sol_now(&mut env, 100_000_000);
+    env.trade(&alice, league, MARKET_SOL, 1_900_000_000);
+    let older = Pubkey::new_unique();
+    env.set_price_account(older, feed_id_of(MARKET_SOL), 95_500_000, now - 30);
+    let [_, btc, eth] = price_addresses();
+    assert_anchor_err(
+        env.try_liquidate_with_prices(league, 0, [older, btc, eth]),
+        PerpathonError::WrongPriceFeed,
+    );
+    assert_anchor_err(
+        env.try_liquidate(league, 0),
+        PerpathonError::NotLiquidatable,
+    );
+    assert_eq!(slot_of(&env, league, 0).status, ALIVE);
+
+    // A due checkpoint cannot be marked at a price of the caller's choosing
+    // either.
+    let due = env.league(league).next_checkpoint_ts();
+    env.warp_to(due);
+    env.set_default_prices();
+    env.set_price_account(older, feed_id_of(MARKET_SOL), 95_500_000, due);
+    let before = env.svm.get_account(&league).unwrap().data;
+    assert_anchor_err(
+        env.try_run_checkpoint_with_prices(league, [older, btc, eth]),
+        PerpathonError::WrongPriceFeed,
+    );
+    assert!(env.svm.get_account(&league).unwrap().data == before);
+    env.run_checkpoint(league);
+    assert_eq!(env.league(league).checkpoints_done, 1);
 }
 
 #[test]

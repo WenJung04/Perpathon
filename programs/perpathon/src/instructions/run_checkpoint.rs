@@ -2,7 +2,7 @@ use anchor_lang::prelude::*;
 use pyth_solana_receiver_sdk::price_update::PriceUpdateV2;
 
 use crate::{
-    constants::{MAX_PLAYERS, NUM_MARKETS},
+    constants::{BTC_PRICE_FEED, ETH_PRICE_FEED, MAX_PLAYERS, NUM_MARKETS, SOL_PRICE_FEED},
     errors::PerpathonError,
     math::{equity, is_liquidatable, notional, select_cuts, Position, RankEntry},
     price::read_marks,
@@ -16,10 +16,14 @@ pub struct RunCheckpoint<'info> {
     pub cranker: Signer<'info>,
     #[account(mut)]
     pub league: AccountLoader<'info, League>,
-    /// SOL/USD, BTC/USD and ETH/USD Pyth updates. `Account` checks that the
-    /// Pyth Receiver owns them; `read_marks` checks feed, age and verification.
+    /// SOL/USD, BTC/USD and ETH/USD Pyth updates: only the pinned push-oracle
+    /// feed accounts. `Account` checks that the Pyth Receiver owns them;
+    /// `read_marks` checks feed, age and verification.
+    #[account(address = SOL_PRICE_FEED @ PerpathonError::WrongPriceFeed)]
     pub sol_price: Account<'info, PriceUpdateV2>,
+    #[account(address = BTC_PRICE_FEED @ PerpathonError::WrongPriceFeed)]
     pub btc_price: Account<'info, PriceUpdateV2>,
+    #[account(address = ETH_PRICE_FEED @ PerpathonError::WrongPriceFeed)]
     pub eth_price: Account<'info, PriceUpdateV2>,
 }
 
