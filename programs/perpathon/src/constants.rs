@@ -19,6 +19,22 @@ pub const BPS_DENOM: i64 = 10_000;
 /// e6 fixed-point scale (1.0 = 1_000_000).
 pub const PRICE_DECIMALS_E6: i64 = 1_000_000;
 
+/// Limits on `create_league` parameters.
+pub const MIN_CHECKPOINT_INTERVAL_SECS: i64 = 60;
+pub const MAX_CHECKPOINTS: u8 = 10;
+pub const MAX_CUT_BPS: u16 = 5_000;
+pub const MAX_LEVERAGE: u16 = 50;
+pub const MAX_CREATOR_FEE_BPS: u16 = 2_000;
+/// `maint_bps * max_leverage` may not exceed this: the initial margin at max
+/// leverage (1 / max_leverage of notional) must cover the maintenance margin.
+pub const MAX_MAINT_TIMES_LEVERAGE: u32 = 10_000;
+
+/// PDA seeds. League: `["league", creator, league_id_le]`. Market authority
+/// (data-less pm-AMM signer, holds the spectator-market SOL budget):
+/// `["mkt_auth", league]`.
+pub const LEAGUE_SEED: &[u8] = b"league";
+pub const MARKET_AUTH_SEED: &[u8] = b"mkt_auth";
+
 /// Market indices into the 3-element position and mark arrays.
 pub const MARKET_SOL: u8 = 0;
 pub const MARKET_BTC: u8 = 1;

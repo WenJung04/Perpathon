@@ -42,4 +42,8 @@ pub enum PerpathonError {
     MathOverflow,
     #[msg("Unauthorized")]
     Unauthorized,
+    #[msg("League has not reached its start time")]
+    TooEarly,
+    #[msg("League has already started")]
+    AlreadyStarted,
 }
