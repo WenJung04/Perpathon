@@ -1,0 +1,22 @@
+skip_local_validator = true
+
+[toolchain]
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+perpathon = "2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq"
+
+[programs.devnet]
+perpathon = "2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test"
+
+[hooks]
