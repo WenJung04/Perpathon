@@ -16,7 +16,7 @@ use {
             program_pack::Pack,
             system_program,
         },
-        AccountSerialize, Discriminator, InstructionData, ToAccountMetas,
+        AccountDeserialize, AccountSerialize, Discriminator, InstructionData, ToAccountMetas,
     },
     anchor_spl::associated_token::{self, get_associated_token_address},
     litesvm::{
@@ -30,17 +30,19 @@ use {
             MARKET_ETH, MARKET_SOL, NUM_MARKETS, SOL_USD_FEED_ID,
         },
         errors::PerpathonError,
-        pm_amm,
+        pm_amm::{self, types::SwapDirection},
         state::League,
         CreateLeagueParams,
     },
     pyth_solana_receiver_sdk::price_update::{
         get_feed_id_from_hex, FeedId, PriceFeedMessage, PriceUpdateV2, VerificationLevel,
     },
+    solana_compute_budget_interface::ComputeBudgetInstruction,
     solana_keypair::Keypair,
     solana_message::{Message, VersionedMessage},
     solana_sdk::{
-        account::Account, native_token::LAMPORTS_PER_SOL, pubkey, transaction::TransactionError,
+        account::Account, native_token::LAMPORTS_PER_SOL, pubkey, sysvar,
+        transaction::TransactionError,
     },
     solana_signer::Signer,
     solana_transaction::versioned::VersionedTransaction,
@@ -68,6 +70,63 @@ pub const DEFAULT_PRICES_USD: [i64; NUM_MARKETS] = [100, 100_000, 4_000];
 
 /// Pyth's exponent for the test prices; the raw price is `price_e6 * 100`.
 const TEST_PRICE_EXPONENT: i32 = -8;
+
+/// Compute-unit limit for transactions that run pm-AMM. Measured: creating a
+/// spectator market about 150k CU, a swap about 197k (at the edge of the 200k
+/// default) and the first `deposit_liquidity` about 630k (over it).
+pub const PM_AMM_CU_LIMIT: u32 = 1_400_000;
+
+/// pm-AMM stores `Market.winning_side` as 0 = unresolved, 1 = Yes, 2 = No
+/// (pm-AMM `state.rs`), not as the `Side` enum ordinal.
+pub const WINNING_SIDE_YES: u8 = 1;
+pub const WINNING_SIDE_NO: u8 = 2;
+
+/// pm-AMM error codes (IDL). `pm_amm::error` is compiled out under
+/// `idl-build`, which `anchor build` uses to compile test targets.
+pub const PM_AMM_MARKET_ALREADY_RESOLVED: u32 = 6000;
+pub const PM_AMM_MARKET_NOT_EXPIRED: u32 = 6003;
+
+/// pm-AMM's protocol DAO. `swap` takes a 2% fee on the USDC leg and pays
+/// half of it to the DAO's collateral account and half to the market
+/// authority's.
+pub const PM_AMM_PROTOCOL_DAO: Pubkey = pubkey!("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph");
+
+/// The opening YES price of spectator markets in these tests (32%).
+pub const SPECTATOR_INITIAL_PRICE_BPS: u16 = 3_200;
+
+/// The accounts of pm-AMM market `market_id`, all derived from its id.
+pub struct MarketAccounts {
+    pub market: Pubkey,
+    pub yes_mint: Pubkey,
+    pub no_mint: Pubkey,
+    pub vault: Pubkey,
+    pub yes_metadata: Pubkey,
+    pub no_metadata: Pubkey,
+}
+
+impl MarketAccounts {
+    pub fn derive(market_id: u64) -> Self {
+        let pm = |seeds: &[&[u8]]| Pubkey::find_program_address(seeds, &pm_amm::ID).0;
+        let metadata = |mint: &Pubkey| {
+            Pubkey::find_program_address(
+                &[b"metadata", TOKEN_METADATA_ID.as_ref(), mint.as_ref()],
+                &TOKEN_METADATA_ID,
+            )
+            .0
+        };
+        let market = pm(&[b"market", &market_id.to_le_bytes()]);
+        let yes_mint = pm(&[b"yes_mint", market.as_ref()]);
+        let no_mint = pm(&[b"no_mint", market.as_ref()]);
+        Self {
+            market,
+            yes_mint,
+            no_mint,
+            vault: pm(&[b"vault", market.as_ref()]),
+            yes_metadata: metadata(&yes_mint),
+            no_metadata: metadata(&no_mint),
+        }
+    }
+}
 
 pub struct TestEnv {
     pub svm: LiteSVM,
@@ -576,6 +635,261 @@ impl TestEnv {
         token
     }
 
+    /// `self.creator` creates the spectator market of league slot `slot` as
+    /// pm-AMM market `market_id`.
+    pub fn create_spectator_market(
+        &mut self,
+        league: Pubkey,
+        slot: u8,
+        market_id: u64,
+    ) -> TransactionMetadata {
+        let creator = Arc::clone(&self.creator);
+        self.try_create_spectator_market(&creator, league, slot, market_id)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "create_spectator_market failed: {:?}\n{}",
+                    e.err,
+                    e.meta.pretty_logs()
+                )
+            })
+    }
+
+    /// `creator` (any signer, to test the creator check) creates a spectator
+    /// market collateralised in mUSDC.
+    pub fn try_create_spectator_market(
+        &mut self,
+        creator: &Keypair,
+        league: Pubkey,
+        slot: u8,
+        market_id: u64,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        self.try_create_spectator_market_with_mint(creator, league, slot, market_id, MUSDC)
+    }
+
+    /// `try_create_spectator_market` with an explicit pm-AMM collateral mint,
+    /// to test that the program refuses one that is not the league's.
+    pub fn try_create_spectator_market_with_mint(
+        &mut self,
+        creator: &Keypair,
+        league: Pubkey,
+        slot: u8,
+        market_id: u64,
+        collateral_mint: Pubkey,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let m = MarketAccounts::derive(market_id);
+        let ix = Instruction::new_with_bytes(
+            perpathon::ID,
+            &perpathon::instruction::CreateSpectatorMarket {
+                slot,
+                market_id,
+                initial_price_bps: SPECTATOR_INITIAL_PRICE_BPS,
+            }
+            .data(),
+            perpathon::accounts::CreateSpectatorMarket {
+                creator: creator.pubkey(),
+                league,
+                market_authority: market_authority_pda(&league),
+                market: m.market,
+                collateral_mint,
+                yes_mint: m.yes_mint,
+                no_mint: m.no_mint,
+                pm_vault: m.vault,
+                yes_metadata: m.yes_metadata,
+                no_metadata: m.no_metadata,
+                token_metadata_program: TOKEN_METADATA_ID,
+                system_program: system_program::ID,
+                token_program: spl_token::ID,
+                rent: sysvar::rent::ID,
+                pm_amm_program: pm_amm::ID,
+            }
+            .to_account_metas(None),
+        );
+        self.send(&[pm_amm_cu_limit(), ix], &[creator])
+    }
+
+    /// Permissionless: the fee payer settles the spectator market of `slot`.
+    pub fn resolve_spectator_market(&mut self, league: Pubkey, slot: u8) -> TransactionMetadata {
+        self.try_resolve_spectator_market(league, slot)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "resolve_spectator_market failed: {:?}\n{}",
+                    e.err,
+                    e.meta.pretty_logs()
+                )
+            })
+    }
+
+    /// Passes the market stored in the slot.
+    pub fn try_resolve_spectator_market(
+        &mut self,
+        league: Pubkey,
+        slot: u8,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let market = self.league(league).players[usize::from(slot)].spectator_market;
+        self.try_resolve_spectator_market_with_market(league, slot, market)
+    }
+
+    /// `try_resolve_spectator_market` with an explicit pm-AMM market, to test
+    /// that the program refuses one that is not the slot's.
+    pub fn try_resolve_spectator_market_with_market(
+        &mut self,
+        league: Pubkey,
+        slot: u8,
+        market: Pubkey,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let ix = Instruction::new_with_bytes(
+            perpathon::ID,
+            &perpathon::instruction::ResolveSpectatorMarket { slot }.data(),
+            perpathon::accounts::ResolveSpectatorMarket {
+                cranker: self.payer.pubkey(),
+                league,
+                market_authority: market_authority_pda(&league),
+                market,
+                pm_amm_program: pm_amm::ID,
+            }
+            .to_account_metas(None),
+        );
+        self.send(&[ix], &[])
+    }
+
+    /// `lp` deposits `amount` mUSDC from its token account into pm-AMM market
+    /// `market_id` as liquidity, straight to pm-AMM.
+    pub fn deposit_liquidity(
+        &mut self,
+        market_id: u64,
+        lp: &Keypair,
+        amount: u64,
+    ) -> TransactionMetadata {
+        let m = MarketAccounts::derive(market_id);
+        let lp_position = Pubkey::find_program_address(
+            &[b"lp", m.market.as_ref(), lp.pubkey().as_ref()],
+            &pm_amm::ID,
+        )
+        .0;
+        let ix = Instruction::new_with_bytes(
+            pm_amm::ID,
+            &pm_amm::client::args::DepositLiquidity { amount }.data(),
+            pm_amm::client::accounts::DepositLiquidity {
+                signer: lp.pubkey(),
+                market: m.market,
+                collateral_mint: MUSDC,
+                vault: m.vault,
+                user_collateral: musdc_ata(&lp.pubkey()),
+                lp_position,
+                system_program: system_program::ID,
+                token_program: spl_token::ID,
+            }
+            .to_account_metas(None),
+        );
+        self.send_ok("deposit_liquidity", &[pm_amm_cu_limit(), ix], &[lp])
+    }
+
+    /// `trader` swaps `amount_in` on pm-AMM market `market_id`, straight to
+    /// pm-AMM, from and to its associated token accounts (created here if
+    /// missing). The fee accounts pm-AMM pays, the DAO's and the market
+    /// authority's mUSDC accounts, are created here too if missing.
+    pub fn swap(
+        &mut self,
+        market_id: u64,
+        trader: &Keypair,
+        direction: SwapDirection,
+        amount_in: u64,
+        min_output: u64,
+    ) -> TransactionMetadata {
+        let m = MarketAccounts::derive(market_id);
+        let authority = self.pm_market(m.market).authority;
+        let user_yes = self.ensure_token_account(&trader.pubkey(), &m.yes_mint);
+        let user_no = self.ensure_token_account(&trader.pubkey(), &m.no_mint);
+        let dao_usdc = self.ensure_token_account(&PM_AMM_PROTOCOL_DAO, &MUSDC);
+        let creator_usdc = self.ensure_token_account(&authority, &MUSDC);
+        let ix = Instruction::new_with_bytes(
+            pm_amm::ID,
+            &pm_amm::client::args::Swap {
+                direction,
+                amount_in,
+                min_output,
+            }
+            .data(),
+            pm_amm::client::accounts::Swap {
+                signer: trader.pubkey(),
+                market: m.market,
+                collateral_mint: MUSDC,
+                yes_mint: m.yes_mint,
+                no_mint: m.no_mint,
+                vault: m.vault,
+                user_collateral: musdc_ata(&trader.pubkey()),
+                user_yes,
+                user_no,
+                dao_usdc,
+                creator_usdc: Some(creator_usdc),
+                token_program: spl_token::ID,
+            }
+            .to_account_metas(None),
+        );
+        self.send_ok("swap", &[pm_amm_cu_limit(), ix], &[trader])
+    }
+
+    /// `holder` settles its whole YES and NO balances of resolved pm-AMM
+    /// market `market_id`: 1 mUSDC per winning token. pm-AMM ignores the
+    /// `amount` argument, burns both sides and closes the emptied accounts.
+    pub fn claim_winnings(&mut self, market_id: u64, holder: &Keypair) -> TransactionMetadata {
+        let m = MarketAccounts::derive(market_id);
+        let ix = Instruction::new_with_bytes(
+            pm_amm::ID,
+            &pm_amm::client::args::ClaimWinnings { amount: 0 }.data(),
+            pm_amm::client::accounts::ClaimWinnings {
+                signer: holder.pubkey(),
+                market: m.market,
+                collateral_mint: MUSDC,
+                yes_mint: m.yes_mint,
+                no_mint: m.no_mint,
+                vault: m.vault,
+                user_yes: get_associated_token_address(&holder.pubkey(), &m.yes_mint),
+                user_no: get_associated_token_address(&holder.pubkey(), &m.no_mint),
+                user_collateral: musdc_ata(&holder.pubkey()),
+                token_program: spl_token::ID,
+            }
+            .to_account_metas(None),
+        );
+        self.send_ok("claim_winnings", &[ix], &[holder])
+    }
+
+    /// Decodes the pm-AMM market account at `market`.
+    pub fn pm_market(&self, market: Pubkey) -> pm_amm::accounts::Market {
+        let account = self
+            .svm
+            .get_account(&market)
+            .expect("pm-AMM market account exists");
+        pm_amm::accounts::Market::try_deserialize(&mut account.data.as_slice())
+            .expect("a pm-AMM Market account")
+    }
+
+    /// `owner`'s associated token account for `mint`, created (the fee payer
+    /// pays the rent) if missing. `owner` may be a PDA.
+    pub fn ensure_token_account(&mut self, owner: &Pubkey, mint: &Pubkey) -> Pubkey {
+        let address = get_associated_token_address(owner, mint);
+        if !self.account_exists(&address) {
+            CreateAssociatedTokenAccount::new(&mut self.svm, &self.payer, mint)
+                .owner(owner)
+                .send()
+                .unwrap();
+            self.svm.expire_blockhash();
+        }
+        address
+    }
+
+    /// Whether `address` holds an account (closed accounts have no lamports).
+    pub fn account_exists(&self, address: &Pubkey) -> bool {
+        self.svm
+            .get_account(address)
+            .is_some_and(|account| account.lamports > 0)
+    }
+
+    /// SOL balance of `address`, in lamports (0 if there is no account).
+    pub fn lamports(&self, address: &Pubkey) -> u64 {
+        self.svm.get_balance(address).unwrap_or(0)
+    }
+
     /// Decodes the zero-copy league account (discriminator + bytemuck).
     pub fn league(&self, league: Pubkey) -> League {
         let account = self
@@ -614,6 +928,11 @@ pub fn league_pda(creator: &Pubkey, league_id: u64) -> Pubkey {
 
 pub fn market_authority_pda(league: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[MARKET_AUTH_SEED, league.as_ref()], &perpathon::ID).0
+}
+
+/// A compute budget instruction raising the limit to `PM_AMM_CU_LIMIT`.
+pub fn pm_amm_cu_limit() -> Instruction {
+    ComputeBudgetInstruction::set_compute_unit_limit(PM_AMM_CU_LIMIT)
 }
 
 /// The league's vault: the associated mUSDC account of the league PDA.
@@ -689,6 +1008,11 @@ pub fn assert_framework_err<T: Debug>(
     expected: anchor_lang::error::ErrorCode,
 ) {
     assert_custom_err(result, expected.into(), expected);
+}
+
+/// `assert_anchor_err` for a pm-AMM error code (`PM_AMM_*`).
+pub fn assert_pm_amm_err<T: Debug>(result: Result<T, FailedTransactionMetadata>, code: u32) {
+    assert_custom_err(result, code, format!("pm-AMM error {code}"));
 }
 
 fn assert_custom_err<T: Debug>(

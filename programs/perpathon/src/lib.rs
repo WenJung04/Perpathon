@@ -5,12 +5,10 @@ pub mod errors;
 pub mod instructions;
 pub mod math;
 pub mod price;
-pub mod spike;
 pub mod state;
 pub mod vault;
 
 pub use instructions::*;
-pub use spike::*;
 
 declare_id!("2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq");
 
@@ -68,18 +66,28 @@ pub mod perpathon {
         instructions::claim_creator_fee::handle_claim_creator_fee(ctx)
     }
 
-    /// Test A spike: create a pm-AMM market with the `spike_auth` PDA as authority.
-    pub fn spike_create_market(
-        ctx: Context<SpikeCreateMarket>,
+    /// Creator only, in registration or live: creates the pm-AMM market "will
+    /// the player in `slot` survive to the finish?" for a featured slot
+    /// (`slot < MAX_FEATURED`), by CPI signed by the `market_authority` PDA,
+    /// which pays the rent. It closes at the league's expected end.
+    pub fn create_spectator_market(
+        ctx: Context<CreateSpectatorMarket>,
+        slot: u8,
         market_id: u64,
-        end_ts: i64,
         initial_price_bps: u16,
     ) -> Result<()> {
-        spike::create_market(ctx, market_id, end_ts, initial_price_bps)
+        instructions::create_spectator_market::handle_create_spectator_market(
+            ctx,
+            slot,
+            market_id,
+            initial_price_bps,
+        )
     }
 
-    /// Test A spike: resolve a spike market, signed by the `spike_auth` PDA.
-    pub fn spike_resolve_market(ctx: Context<SpikeResolveMarket>, yes: bool) -> Result<()> {
-        spike::resolve_market(ctx, yes)
+    /// Permissionless: settles the spectator market of `slot` from league
+    /// state, YES if the player survived a FINISHED league, otherwise NO (a
+    /// CANCELLED league settles NO).
+    pub fn resolve_spectator_market(ctx: Context<ResolveSpectatorMarket>, slot: u8) -> Result<()> {
+        instructions::resolve_spectator_market::handle_resolve_spectator_market(ctx, slot)
     }
 }

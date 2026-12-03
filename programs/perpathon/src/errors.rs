@@ -48,4 +48,6 @@ pub enum PerpathonError {
     AlreadyStarted,
     #[msg("Oracle price is not positive")]
     InvalidPrice,
+    #[msg("Market is not this player's spectator market")]
+    WrongMarket,
 }

@@ -38,7 +38,7 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/test.sh'
 ```
 
 - `scripts/build.sh` runs `anchor build` (extra arguments pass through), then copies `perpathon.so`, the program keypair, `idl/perpathon.json` and `types/perpathon.ts` into `./target/{deploy,idl,types}/`.
-- `scripts/test.sh` runs `build.sh`, then `cargo test` (the template's LiteSVM tests). Extra arguments pass through to `cargo test`, e.g. `./scripts/test.sh -p perpathon --test spike_pm_amm`.
+- `scripts/test.sh` runs `build.sh`, then `cargo test` (the template's LiteSVM tests). Extra arguments pass through to `cargo test`, e.g. `./scripts/test.sh -p perpathon --test spectator`.
 
 Why scripts: `/mnt/c` is a root-owned mount here, so `llvm-objcopy` (the last step of `anchor build`) cannot write `target/deploy` on it ("Operation not permitted"). The scripts build into `$HOME/perpathon-target` on the Linux filesystem (override with `CARGO_TARGET_DIR`) and copy the results back. Do not run bare `anchor build` or `cargo test` on `/mnt/c`.
 

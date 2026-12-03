@@ -1,5 +1,7 @@
 //! Protocol constants. Prices and chips are i64 "e6" fixed point.
 
+use anchor_lang::prelude::{pubkey, Pubkey};
+
 /// Slots in a league (`League.players` length).
 pub const MAX_PLAYERS: usize = 48;
 /// Perp markets: SOL, BTC, ETH.
@@ -12,6 +14,13 @@ pub const TAKER_FEE_BPS: i64 = 5;
 pub const MAX_PRICE_AGE_SECS: i64 = 60;
 /// Player slots `0..MAX_FEATURED` may get a spectator market.
 pub const MAX_FEATURED: u8 = 8;
+/// pm-AMM's minimum market duration: `initialize_market` requires `end_ts >
+/// now + 300`, so `create_spectator_market` checks it first for a clear error.
+pub const PM_AMM_MIN_DURATION_SECS: i64 = 300;
+/// Metaplex Token Metadata, which pm-AMM calls to create the YES/NO token
+/// metadata of a market.
+pub const TOKEN_METADATA_PROGRAM_ID: Pubkey =
+    pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 /// Minimum players for a league to start.
 pub const MIN_PLAYERS: u8 = 2;
 /// Basis-point denominator.
