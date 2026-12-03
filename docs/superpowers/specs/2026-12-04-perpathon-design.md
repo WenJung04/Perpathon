@@ -5,7 +5,7 @@
 - **Main track ($50K):** judges ask one question: *could this be a real product people will actually use?* They want a real user and problem, a working end-to-end demo, a reason it belongs on Solana, and quality of execution. Phoenix, Solflare and World are judging partners.
 - **PREDICT/Spark pm-AMM bounty ($1K investment):** the pm-AMM must be core to the product. Traction counts most (real on-chain users, trades and volume). After that: why pm-AMM, narrative, depth of integration, works end-to-end, standalone potential.
 - **Builder:** solo, some Rust/backend, first Solana project, Windows 11. The repo `c:\Perpathon` is empty (README only).
-- **Goal (user):** a podium on the main track, plus the pm-AMM bounty.
+- **Goal (user, revised 4 Dec):** a podium on the main track. The pm-AMM bounty is a **bonus**: we stay eligible (the pm-AMM is core to the product), but we don't run a traction campaign.
 
 ## 1. Product
 
@@ -147,29 +147,26 @@ README.md
 - A full Sprint run end to end with 3 wallets.
 - Evening: **Perpathon Sprint #1** with friends.
 
-**Day 4, Mon 7 Dec: traction and polish**
-- Fix bugs, mobile layout, `/stats` page.
-- Public Sprints #2 and #3: post on X, in the hackathon Discord, the Superteam chats and PREDICT's Telegram.
-- Start a 24-hour **Marathon** that finishes on the morning of 8 Dec.
+**Day 4, Mon 7 Dec: polish**
+- Fix bugs from Sprint #1, mobile layout, Solflare check, `/stats` page.
+- Sprint #2 with friends: the run we film for the demo video.
 
 **Day 5, Tue 8 Dec (morning): ship**
 - Record the video, write the README, make the slides, update `/stats` numbers, submit.
 - The time until 4pm ET is buffer.
 
 **Cut order if behind schedule** (drop from the top first):
-1. the 24-hour Marathon
-2. Solflare-specific polish
-3. the price chart
+1. Solflare-specific polish
+2. the price chart
+3. the `/stats` page
 4. creating spectator markets from our program (fall back to the keeper creating them)
 
 Never cut: the end-to-end league flow, spectator markets, and the devnet live runs.
 
-## 5. Traction plan (bounty: traction carries the most weight)
-- **Target by submission:** 20+ unique wallets, 100+ trades, 5+ settled spectator markets, and real pm-AMM volume.
-- **Keep onboarding to one click:** connect wallet, get test USDC, join.
-- Put a share link on every league ("Join my Perpathon").
-- Run the events at fixed announced times (Sprint every few hours on 6–7 Dec).
-- `/stats` shows the on-chain proof. The submission text lists program IDs and explorer links.
+## 5. Traction (bonus only, decided 4 Dec)
+- **No marketing campaign.** Traction is just what the demo needs anyway: Sprint #1 (6 Dec) and Sprint #2 (7 Dec, filmed) with friends.
+- Whatever those runs produce (wallets, trades, settled spectator markets, pm-AMM volume) goes in the submission as on-chain proof, with program IDs and explorer links. `/stats` shows it if time allows.
+- **Keep onboarding to one click** (connect wallet, get test USDC, join), plus a share link on every league. These help the demo and real users, not just the bounty.
 
 ## 6. Submission & presentation
 - **Submit all three links:**
@@ -222,7 +219,7 @@ Never cut: the end-to-end league flow, spectator markets, and the devnet live ru
 - **User decided:**
   - Concept: survival league plus spectator bets
   - Solo builder with some Rust
-  - Goal: main track plus the pm-AMM bounty
+  - Goal: main track; pm-AMM bounty as a bonus with no traction push (revised 4 Dec)
   - Approach: game rules enforced on-chain
 - **My calls (open to change):**
   - all game parameters in §2
