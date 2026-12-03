@@ -44,16 +44,17 @@ pub struct PlayerSlot {
     pub positions: [Position; NUM_MARKETS],
     /// Equity at the end of the league, e6 (set when SURVIVOR).
     pub final_equity: i64,
+    /// Notional traded in the current stage, e6. The player is active at the
+    /// checkpoint once it reaches `ACTIVE_STAGE_NOTIONAL_E6`.
+    pub stage_notional: u64,
     pub status: u8,
     /// `checkpoints_done` when the player left the league (liquidated or cut).
     pub out_at_checkpoint: u8,
-    /// 1 if the player traded during the current stage.
-    pub traded_this_stage: u8,
     /// 1 once the payout or refund was taken.
     pub claimed: u8,
     /// Order of joining (0 = first); the checkpoint ranking tie-break.
     pub join_index: u8,
-    pub _pad: [u8; 3],
+    pub _pad: [u8; 4],
 }
 
 impl PlayerSlot {
@@ -153,7 +154,7 @@ impl League {
 // The account must fit a single `init`, and the layouts must stay padding-free
 // (the `Pod` derive already enforces the latter).
 const _: () = assert!(League::SPACE <= MAX_INIT_ACCOUNT_BYTES);
-const _: () = assert!(size_of::<PlayerSlot>() == 136);
+const _: () = assert!(size_of::<PlayerSlot>() == 144);
 
 #[cfg(test)]
 mod tests {
@@ -179,9 +180,9 @@ mod tests {
 
     #[test]
     fn layout_sizes_are_pinned() {
-        assert_eq!(size_of::<PlayerSlot>(), 136);
-        assert_eq!(size_of::<League>(), 6680);
-        assert_eq!(League::SPACE, 8 + 6680);
+        assert_eq!(size_of::<PlayerSlot>(), 144);
+        assert_eq!(size_of::<League>(), 7064);
+        assert_eq!(League::SPACE, 8 + 7064);
     }
 
     #[test]

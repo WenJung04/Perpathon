@@ -162,21 +162,22 @@ fn survivor_market_resolves_yes_and_cut_market_no() {
     );
     assert_eq!(env.token_balance(musdc_ata(&authority)), 2 * BET_FEE_HALF);
 
-    // 3. The league plays out:
-    //    - stage 1 (SOL 100 to 110): p0 long 10, p1 short 10, p2 long 5, p3
-    //      short 5, so p1 is the bottom quarter and is cut;
-    //    - stage 2 (SOL 110 to 115): p0 and p2 add 1 SOL long, p3 adds 1 SOL
-    //      short, so p3 is cut and p0 and p2 survive.
-    env.trade(&players[0], league, MARKET_SOL, 10 * ONE_SOL);
-    env.trade(&players[1], league, MARKET_SOL, -10 * ONE_SOL);
-    env.trade(&players[2], league, MARKET_SOL, 5 * ONE_SOL);
-    env.trade(&players[3], league, MARKET_SOL, -5 * ONE_SOL);
+    // 3. The league plays out (every trade is at least 10,000 chips of
+    //    notional, so every trader is active):
+    //    - stage 1 (SOL 100 to 110): p0 long 200, p1 short 200, p2 long 100,
+    //      p3 short 100, so p1 is the bottom quarter and is cut;
+    //    - stage 2 (SOL 110 to 115): p0 and p2 add 100 SOL long, p3 adds 100
+    //      SOL short, so p3 is cut and p0 and p2 survive.
+    env.trade(&players[0], league, MARKET_SOL, 200 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, -200 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[3], league, MARKET_SOL, -100 * ONE_SOL);
     advance_to_checkpoint(&mut env, league, 110_000_000);
     env.run_checkpoint(league);
     assert_eq!(env.league(league).players[1].status, CUT);
-    env.trade(&players[0], league, MARKET_SOL, ONE_SOL);
-    env.trade(&players[2], league, MARKET_SOL, ONE_SOL);
-    env.trade(&players[3], league, MARKET_SOL, -ONE_SOL);
+    env.trade(&players[0], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[3], league, MARKET_SOL, -100 * ONE_SOL);
     advance_to_checkpoint(&mut env, league, 115_000_000);
     env.run_checkpoint(league);
     let state = env.league(league);

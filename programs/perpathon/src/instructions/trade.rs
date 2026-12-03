@@ -2,7 +2,9 @@ use anchor_lang::prelude::*;
 use pyth_solana_receiver_sdk::price_update::PriceUpdateV2;
 
 use crate::{
-    constants::{BTC_PRICE_FEED, ETH_PRICE_FEED, NUM_MARKETS, SOL_PRICE_FEED},
+    constants::{
+        BTC_PRICE_FEED, ETH_PRICE_FEED, MIN_TRADE_NOTIONAL_E6, NUM_MARKETS, SOL_PRICE_FEED,
+    },
     errors::PerpathonError,
     math::{apply_fill, equity, fill_notional, is_liquidatable, margin_ok, notional, taker_fee},
     price::read_marks,
@@ -63,6 +65,10 @@ pub fn handle_trade(ctx: Context<Trade>, market_index: u8, size_delta: i64) -> R
     let mark = marks[market];
     let (position, realized) = apply_fill(player.positions[market], size_delta, mark)?;
     let traded = fill_notional(size_delta, mark)?;
+    require!(
+        traded >= MIN_TRADE_NOTIONAL_E6,
+        PerpathonError::TradeTooSmall
+    );
     let cash = player
         .cash
         .checked_add(realized)
@@ -83,18 +89,23 @@ pub fn handle_trade(ctx: Context<Trade>, market_index: u8, size_delta: i64) -> R
         PerpathonError::MarginExceeded
     );
 
+    let traded = u64::try_from(traded).map_err(|_| PerpathonError::MathOverflow)?;
+    let stage_notional = player
+        .stage_notional
+        .checked_add(traded)
+        .ok_or(PerpathonError::MathOverflow)?;
     let trade_count = league
         .trade_count
         .checked_add(1)
         .ok_or(PerpathonError::MathOverflow)?;
     let volume_notional = league
         .volume_notional
-        .checked_add(u64::try_from(traded).map_err(|_| PerpathonError::MathOverflow)?)
+        .checked_add(traded)
         .ok_or(PerpathonError::MathOverflow)?;
     let slot = &mut league.players[index];
     slot.cash = cash;
     slot.positions = positions;
-    slot.traded_this_stage = 1;
+    slot.stage_notional = stage_notional;
     league.trade_count = trade_count;
     league.volume_notional = volume_notional;
     Ok(())

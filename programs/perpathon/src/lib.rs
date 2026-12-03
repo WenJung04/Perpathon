@@ -36,8 +36,10 @@ pub mod perpathon {
     }
 
     /// Fills `size_delta` (signed, base asset e6) of a market at its Pyth mark,
-    /// settling realised PnL and the taker fee in cash, if the player stays
-    /// within the league's maximum leverage.
+    /// settling realised PnL and the taker fee in cash, if the fill is at
+    /// least `MIN_TRADE_NOTIONAL_E6` of notional and the player stays within
+    /// the league's maximum leverage. The fill counts towards the player's
+    /// traded notional for the stage.
     pub fn trade(ctx: Context<Trade>, market_index: u8, size_delta: i64) -> Result<()> {
         instructions::trade::handle_trade(ctx, market_index, size_delta)
     }

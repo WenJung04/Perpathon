@@ -50,4 +50,6 @@ pub enum PerpathonError {
     InvalidPrice,
     #[msg("Market is not this player's spectator market")]
     WrongMarket,
+    #[msg("Trade notional is below the minimum")]
+    TradeTooSmall,
 }

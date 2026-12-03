@@ -74,13 +74,48 @@ fn long_sol_then_close_in_profit() {
     assert_eq!(slot.cash, 10_000_000_000 + 20_000_000 - 100_000 - 110_000);
     assert_eq!(slot.positions[0].size, 0);
     assert_eq!(slot.positions[0].entry, 0);
-    assert_eq!(slot.traded_this_stage, 1);
+    // Both fills count towards the stage's traded notional.
+    assert_eq!(slot.stage_notional, 200_000_000 + 220_000_000);
     assert_eq!(slot.status, ALIVE);
     assert_eq!(state.trade_count, 2);
     assert_eq!(state.volume_notional, 200_000_000 + 220_000_000);
     // Bob never traded.
-    assert_eq!(state.players[1].traded_this_stage, 0);
+    assert_eq!(state.players[1].stage_notional, 0);
     assert_eq!(state.players[1].cash, START_CHIPS);
+}
+
+/// A trade must fill at least 100 chips of notional. Smaller ones pay no fee
+/// (5 bps floors to nothing on dust) and would only pad the counters.
+#[test]
+fn trades_below_100_chips_rejected() {
+    let (mut env, league, alice, _bob) = live_league();
+
+    // SOL at 100: one unit (a fee of 0), and 0.999999 SOL (99.9999 chips),
+    // in either direction. BTC at 100_000: 0.000999 BTC (99.9 chips).
+    for (market, size) in [
+        (MARKET_SOL, 1),
+        (MARKET_SOL, -1),
+        (MARKET_SOL, 999_999),
+        (MARKET_SOL, -999_999),
+        (MARKET_BTC, 999),
+    ] {
+        assert_anchor_err(
+            env.try_trade(&alice, league, market, size),
+            PerpathonError::TradeTooSmall,
+        );
+    }
+    let state = env.league(league);
+    assert_eq!(state.trade_count, 0);
+    assert_eq!(state.volume_notional, 0);
+    assert_eq!(state.players[0].cash, START_CHIPS);
+    assert_eq!(state.players[0].stage_notional, 0);
+
+    // Exactly 100 chips is enough: 1 SOL, 0.001 BTC.
+    env.trade(&alice, league, MARKET_SOL, 1_000_000);
+    env.trade(&alice, league, MARKET_BTC, -1_000);
+    let state = env.league(league);
+    assert_eq!(state.trade_count, 2);
+    assert_eq!(state.players[0].stage_notional, 200_000_000);
 }
 
 #[test]
@@ -94,7 +129,7 @@ fn over_20x_rejected() {
     let state = env.league(league);
     assert_eq!(state.trade_count, 0);
     assert_eq!(state.players[0].cash, START_CHIPS);
-    assert_eq!(state.players[0].traded_this_stage, 0);
+    assert_eq!(state.players[0].stage_notional, 0);
 }
 
 #[test]

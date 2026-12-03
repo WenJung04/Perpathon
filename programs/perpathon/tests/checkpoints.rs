@@ -11,7 +11,7 @@ use {
     anchor_lang::{error::ErrorCode, prelude::Pubkey},
     common::*,
     perpathon::{
-        constants::{MARKET_BTC, MARKET_ETH, MARKET_SOL},
+        constants::{ACTIVE_STAGE_NOTIONAL_E6, MARKET_BTC, MARKET_ETH, MARKET_SOL},
         errors::PerpathonError,
         state::{ALIVE, CANCELLED, CUT, FINISHED, LIQUIDATED, LIVE, SURVIVOR},
     },
@@ -77,30 +77,31 @@ fn expected_payout(final_equity: i64, total_final_equity: u64) -> u64 {
     u64::try_from(share).unwrap()
 }
 
-/// 4 players, 2 checkpoints, a full run to FINISHED. Equities are ordered by
-/// construction:
-/// - stage 1 (SOL 100 to 110): p0 long 10 SOL, p1 long 5, p2 short 5, p3 short
-///   10, so the bottom quarter (p3) is cut at checkpoint 1;
-/// - stage 2 (SOL 110 to 105): p0 and p1 each add 1 SOL long, p2 adds 1 SOL
-///   short, so p2 is cut at checkpoint 2.
+/// 4 players, 2 checkpoints, a full run to FINISHED. Every trade is at least
+/// 10,000 chips of notional, so every trader is active. Equities are ordered
+/// by construction:
+/// - stage 1 (SOL 100 to 110): p0 long 200 SOL, p1 long 100, p2 short 100, p3
+///   short 200, so the bottom quarter (p3) is cut at checkpoint 1;
+/// - stage 2 (SOL 110 to 107): p0 and p1 each add 100 SOL long, p2 adds 100
+///   SOL short, so p2 is cut at checkpoint 2.
 ///
 /// p0 and p1 survive with distinct final equities.
 fn finished_league() -> (TestEnv, Pubkey, Vec<Keypair>) {
     let (mut env, league, players) = live_league(4, 2);
 
     set_sol_now(&mut env, 100_000_000);
-    env.trade(&players[0], league, MARKET_SOL, 10 * ONE_SOL);
-    env.trade(&players[1], league, MARKET_SOL, 5 * ONE_SOL);
-    env.trade(&players[2], league, MARKET_SOL, -5 * ONE_SOL);
-    env.trade(&players[3], league, MARKET_SOL, -10 * ONE_SOL);
+    env.trade(&players[0], league, MARKET_SOL, 200 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, -100 * ONE_SOL);
+    env.trade(&players[3], league, MARKET_SOL, -200 * ONE_SOL);
     advance_to_checkpoint(&mut env, league, 110_000_000);
     env.run_checkpoint(league);
 
     set_sol_now(&mut env, 110_000_000);
-    env.trade(&players[0], league, MARKET_SOL, ONE_SOL);
-    env.trade(&players[1], league, MARKET_SOL, ONE_SOL);
-    env.trade(&players[2], league, MARKET_SOL, -ONE_SOL);
-    advance_to_checkpoint(&mut env, league, 105_000_000);
+    env.trade(&players[0], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, -100 * ONE_SOL);
+    advance_to_checkpoint(&mut env, league, 107_000_000);
     env.run_checkpoint(league);
 
     (env, league, players)
@@ -153,10 +154,10 @@ fn late_crank_gives_next_stage_full_interval() {
     // Stage 1: everyone trades, ordered by direction and size (as in
     // `finished_league`), so the bottom quarter is p3.
     set_sol_now(&mut env, 100_000_000);
-    env.trade(&players[0], league, MARKET_SOL, 10 * ONE_SOL);
-    env.trade(&players[1], league, MARKET_SOL, 5 * ONE_SOL);
-    env.trade(&players[2], league, MARKET_SOL, -5 * ONE_SOL);
-    env.trade(&players[3], league, MARKET_SOL, -10 * ONE_SOL);
+    env.trade(&players[0], league, MARKET_SOL, 200 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, -100 * ONE_SOL);
+    env.trade(&players[3], league, MARKET_SOL, -200 * ONE_SOL);
 
     // The keeper is 900 s late, more than a whole interval.
     let late_crank = start_ts + STAGE_SECS + 900;
@@ -183,13 +184,13 @@ fn late_crank_gives_next_stage_full_interval() {
         PerpathonError::CheckpointNotDue,
     );
     // ... and trading is open for its whole length.
-    env.trade(&players[0], league, MARKET_SOL, ONE_SOL);
-    env.trade(&players[1], league, MARKET_SOL, ONE_SOL);
-    env.trade(&players[2], league, MARKET_SOL, -ONE_SOL);
+    env.trade(&players[0], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, -100 * ONE_SOL);
 
     env.warp_to(late_crank + STAGE_SECS);
     env.set_default_prices();
-    set_sol_now(&mut env, 105_000_000);
+    set_sol_now(&mut env, 107_000_000);
     env.run_checkpoint(league);
 
     // Nobody who traded was idle-cut: only the weakest of the three active
@@ -283,11 +284,12 @@ fn trade_after_stage_close_before_crank_rejected() {
 fn idle_and_bottom_quarter_cut() {
     let (mut env, league, players) = live_league(4, 2);
 
-    // p0, p1 and p2 trade; p3 sits out. p1 shorts, so a SOL rally leaves it
-    // with the lowest equity of the three active players.
-    env.trade(&players[0], league, MARKET_SOL, 10 * ONE_SOL);
-    env.trade(&players[1], league, MARKET_SOL, -10 * ONE_SOL);
-    env.trade(&players[2], league, MARKET_SOL, ONE_SOL);
+    // p0, p1 and p2 each trade 10,000 chips of notional; p3 sits out. p1
+    // shorts, so a SOL rally leaves it with the lowest equity of the three
+    // active players.
+    env.trade(&players[0], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, -100 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, 100 * ONE_SOL);
     advance_to_checkpoint(&mut env, league, 120_000_000);
     env.run_checkpoint(league);
 
@@ -303,8 +305,60 @@ fn idle_and_bottom_quarter_cut() {
     assert_eq!(state.players[0].status, ALIVE);
     assert_eq!(state.players[2].status, ALIVE);
     // A new stage starts clean for the survivors.
-    assert_eq!(state.players[0].traded_this_stage, 0);
-    assert_eq!(state.players[2].traded_this_stage, 0);
+    assert_eq!(state.players[0].stage_notional, 0);
+    assert_eq!(state.players[2].stage_notional, 0);
+}
+
+/// Only a full stack of notional traded within the stage (10,000 chips,
+/// summed over the stage's trades) makes a player active; anything less is
+/// idle and cut first, however good their equity.
+#[test]
+fn activity_needs_a_full_stack_of_notional() {
+    let (mut env, league, players) = live_league(5, 2);
+
+    // SOL at 100:
+    // - p0 longs 100 SOL in one trade: exactly 10,000 chips;
+    // - p1 longs 50 SOL twice: 5,000 + 5,000 chips;
+    // - p2 shorts 99.99 SOL: 9,999 chips, just short;
+    // - p3 does not trade;
+    // - p4 longs 120 SOL: 12,000 chips.
+    env.trade(&players[0], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, 50 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, 50 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, -99_990_000);
+    env.trade(&players[4], league, MARKET_SOL, 120 * ONE_SOL);
+    let state = env.league(league);
+    let traded: Vec<u64> = state.players[..5]
+        .iter()
+        .map(|p| p.stage_notional)
+        .collect();
+    assert_eq!(
+        traded,
+        [
+            ACTIVE_STAGE_NOTIONAL_E6,
+            ACTIVE_STAGE_NOTIONAL_E6,
+            ACTIVE_STAGE_NOTIONAL_E6 - 1_000_000,
+            0,
+            12_000_000_000
+        ]
+    );
+
+    // SOL falls to 99. Equities: p0 and p1 9,895 chips, p2 (short) about
+    // 10,095, p3 10,000, p4 9,874.
+    advance_to_checkpoint(&mut env, league, 99_000_000);
+    env.run_checkpoint(league);
+
+    let state = env.league(league);
+    // p2 has the best equity but is idle, like p3: both are cut. Of the
+    // three active players, ceil(3 * 25%) = 1 is cut: p4, the lowest.
+    assert_eq!(state.players[2].status, CUT);
+    assert_eq!(state.players[3].status, CUT);
+    assert_eq!(state.players[4].status, CUT);
+    assert_eq!(state.players[0].status, ALIVE);
+    assert_eq!(state.players[1].status, ALIVE);
+    // The survivors start the next stage at zero.
+    assert_eq!(state.players[0].stage_notional, 0);
+    assert_eq!(state.players[1].stage_notional, 0);
 }
 
 #[test]
@@ -312,9 +366,9 @@ fn checkpoint_liquidates_underwater_players_before_ranking() {
     let (mut env, league, players) = live_league(4, 2);
 
     env.trade(&players[0], league, MARKET_SOL, NINETEEN_X_SOL);
-    env.trade(&players[1], league, MARKET_SOL, -5 * ONE_SOL);
-    env.trade(&players[2], league, MARKET_SOL, ONE_SOL);
-    env.trade(&players[3], league, MARKET_SOL, 2 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, -100 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, 100 * ONE_SOL);
+    env.trade(&players[3], league, MARKET_SOL, 200 * ONE_SOL);
     advance_to_checkpoint(&mut env, league, SOL_CRASH_E6);
     env.run_checkpoint(league);
 
@@ -350,17 +404,19 @@ fn full_league_finishes_and_pays() {
     assert_eq!(state.players[2].out_at_checkpoint, 1);
 
     // Survivors: positions closed at the final marks, chips = final equity.
-    // p0: 9_999_445_000 cash + 11 SOL long from 100.909090 to 105.
-    // p1: 9_999_695_000 cash +  6 SOL long from 101.666666 to 105.
+    // p0: 9_984_500_000 cash (fees 10 + 5.5 chips) + 300 SOL long from
+    //     103.333333 to 107: + 1_100_000_100.
+    // p1: 9_989_500_000 cash (fees 5 + 5.5 chips) + 200 SOL long from 105 to
+    //     107: + 400_000_000.
     assert_eq!(state.players[0].status, SURVIVOR);
     assert_eq!(state.players[1].status, SURVIVOR);
-    assert_eq!(state.players[0].final_equity, 10_044_445_010);
-    assert_eq!(state.players[1].final_equity, 10_019_695_004);
+    assert_eq!(state.players[0].final_equity, 11_084_500_100);
+    assert_eq!(state.players[1].final_equity, 10_389_500_000);
     for slot in &state.players[..2] {
         assert_eq!(slot.cash, slot.final_equity);
         assert!(slot.positions.iter().all(|p| p.size == 0 && p.entry == 0));
     }
-    let total = 10_044_445_010u64 + 10_019_695_004;
+    let total = 11_084_500_100u64 + 10_389_500_000;
     assert_eq!(state.total_final_equity, total);
 
     // Every survivor claims their pro-rata share of the 38_000_000.
@@ -678,9 +734,10 @@ fn run_48_player_league(num_checkpoints: u8) -> (TestEnv, Pubkey, Vec<u64>) {
     let mut compute_units = Vec::new();
 
     for stage in 0..i64::from(num_checkpoints) {
-        // Every alive player takes a modest position (about 1000 chips of
-        // notional times 1..=5) in a rotating market, long or short, so every
-        // slot has real equity to compute and rank.
+        // Every alive player trades 11,000 to 15,000 chips of notional (at
+        // the default prices; at least 10,890 at stage 2's), enough to be
+        // active, in a rotating market, long or short, so every slot has
+        // real equity to compute and rank.
         let state = env.league(league);
         for (index, player) in players.iter().enumerate() {
             if state.players[index].status != ALIVE {
@@ -691,7 +748,7 @@ fn run_48_player_league(num_checkpoints: u8) -> (TestEnv, Pubkey, Vec<u64>) {
                 1 => (MARKET_BTC, 10_000),
                 _ => (MARKET_ETH, 250_000),
             };
-            let size = unit * (1 + i64::try_from(index % 5).unwrap());
+            let size = unit * (11 + i64::try_from(index % 5).unwrap());
             env.trade(
                 player,
                 league,

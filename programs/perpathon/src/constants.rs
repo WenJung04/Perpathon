@@ -10,6 +10,12 @@ pub const NUM_MARKETS: usize = 3;
 pub const START_CHIPS_E6: i64 = 10_000_000_000;
 /// Taker fee on traded notional, in basis points.
 pub const TAKER_FEE_BPS: i64 = 5;
+/// Smallest notional one trade may fill: 100 chips, in e6. Smaller trades
+/// fail with `TradeTooSmall` (their fee would floor to nothing).
+pub const MIN_TRADE_NOTIONAL_E6: i64 = 100_000_000;
+/// Notional a player must trade within a stage to count as active at its
+/// checkpoint (and escape the idle cut): 10,000 chips, 1x the starting stack.
+pub const ACTIVE_STAGE_NOTIONAL_E6: u64 = 10_000_000_000;
 /// Oldest acceptable oracle publish time, in seconds.
 pub const MAX_PRICE_AGE_SECS: i64 = 60;
 /// Player slots `0..MAX_FEATURED` may get a spectator market.

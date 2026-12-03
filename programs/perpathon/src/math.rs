@@ -28,7 +28,8 @@ pub struct Position {
 pub struct RankEntry {
     pub slot: u8,
     pub equity: i64,
-    /// Traded during the stage that just ended.
+    /// Traded at least `ACTIVE_STAGE_NOTIONAL_E6` of notional during the
+    /// stage that just ended.
     pub active: bool,
     pub join_index: u8,
 }
@@ -174,9 +175,9 @@ pub fn margin_ok(
 
 /// Slots to eliminate at a checkpoint.
 ///
-/// Idle players (no trade this stage) are all cut. Of the active players the
+/// Idle players (not active this stage) are all cut. Of the active players the
 /// bottom `ceil(n * cut_bps / 10_000)` by equity are cut (at least one, never
-/// all), ties going to the later joiner. If nobody traded, only the best
+/// all), ties going to the later joiner. If nobody is active, only the best
 /// equity (earliest joiner on a tie) survives. A lone player is never cut.
 pub fn select_cuts(alive: &[RankEntry], cut_bps: u16) -> Vec<u8> {
     if alive.len() <= 1 {

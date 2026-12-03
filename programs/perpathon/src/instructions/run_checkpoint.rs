@@ -2,7 +2,10 @@ use anchor_lang::prelude::*;
 use pyth_solana_receiver_sdk::price_update::PriceUpdateV2;
 
 use crate::{
-    constants::{BTC_PRICE_FEED, ETH_PRICE_FEED, MAX_PLAYERS, NUM_MARKETS, SOL_PRICE_FEED},
+    constants::{
+        ACTIVE_STAGE_NOTIONAL_E6, BTC_PRICE_FEED, ETH_PRICE_FEED, MAX_PLAYERS, NUM_MARKETS,
+        SOL_PRICE_FEED,
+    },
     errors::PerpathonError,
     math::{equity, is_liquidatable, notional, select_cuts, Position, RankEntry},
     price::read_marks,
@@ -30,9 +33,10 @@ pub struct RunCheckpoint<'info> {
 /// Closes the current stage at the current marks:
 /// 1. alive players below maintenance margin are liquidated;
 /// 2. the rest are ranked and `select_cuts` picks who is cut (the idle and
-///    the bottom of the active);
-/// 3. the stage counter advances, `traded_this_stage` resets and the next
-///    stage starts now (`stage_start_ts`);
+///    the bottom of the active; active means at least
+///    `ACTIVE_STAGE_NOTIONAL_E6` traded in the stage);
+/// 3. the stage counter advances, the survivors' `stage_notional` resets and
+///    the next stage starts now (`stage_start_ts`);
 /// 4. after the last checkpoint every player still alive is a survivor
 ///    holding their final equity, and the league is FINISHED.
 pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
@@ -76,7 +80,7 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
             standing[ranked] = RankEntry {
                 slot: u8::try_from(index).map_err(|_| PerpathonError::MathOverflow)?,
                 equity: current_equity,
-                active: slot.traded_this_stage == 1,
+                active: slot.stage_notional >= ACTIVE_STAGE_NOTIONAL_E6,
                 join_index: slot.join_index,
             };
             ranked += 1;
@@ -106,7 +110,7 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
         if slot.status != ALIVE {
             continue; // cut just now
         }
-        slot.traded_this_stage = 0;
+        slot.stage_notional = 0;
         if finished {
             // Equity of a player above maintenance margin is positive.
             let final_equity =

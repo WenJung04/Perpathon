@@ -39,7 +39,7 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
 ## 2. Game rules (MVP defaults, all configurable per league; these are my calls)
 - **Collateral:** PREDICT's devnet mock USDC, mUSDC (mint `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`, 6 decimals). Its faucet (`POST https://pm-amm-devnet.vercel.app/api/faucet`) gives 1,000 per wallet per hour. The same token is used for buy-ins and spectator bets.
 - **Buy-in and stack:** 10 mUSDC buys 10,000 chips, the same for every player. Minimum 2 players and maximum 48 per league. Registration closes at `start_ts`. If fewer than the minimum have joined, the league is cancelled and buy-ins are refunded.
-- **Markets:** SOL-PERP, BTC-PERP and ETH-PERP, priced by Pyth. One net position per market. Max leverage 20x. Taker fee is 5 bps of notional, in chips.
+- **Markets:** SOL-PERP, BTC-PERP and ETH-PERP, priced by Pyth. One net position per market. Max leverage 20x. Taker fee is 5 bps of notional, in chips. Each trade must fill at least 100 chips of notional; smaller trades are rejected.
 - **Margin math:**
   - equity = cash + Σ size×(mark−entry)
   - notional = Σ |size|×mark
@@ -49,7 +49,7 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
 - **Checkpoints:** 4 of them, at `start_ts + k×interval`. At each checkpoint:
   1. players are marked at the checkpoint price;
   2. liquidated players are already out;
-  3. players who made no trade in the stage are cut first (anti-camping);
+  3. idle players are cut first (anti-camping). A player is active only if their trades in the stage add up to at least 10,000 chips of notional (1× the starting stack); a token trade does not count. The count restarts at zero every stage;
   4. then the bottom 25% by equity are cut (at least 1, at least 1 survivor kept, ties go to the earlier joiner).
   - **Sprint** = 10-minute interval (for demos and events). **Marathon** = 24-hour interval.
 - **Finish:** after the last checkpoint, survivors split (pot − 5% creator fee) in proportion to final equity. Each player claims their own payout.
@@ -76,7 +76,7 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
   - `next_checkpoint`, pot, `total_final_equity`
   - on-chain traction counters (`trade_count`, `volume_notional`)
   - `players: [PlayerSlot; 48]`, about 7 KB, which stays under the 10 KB limit for creating an account from a program
-- `PlayerSlot`: owner, cash, `positions[3]{size, entry}`, status (Alive / Liquidated / Cut / Survivor), out-at-checkpoint, traded-this-stage, final equity, claimed, spectator market pubkey.
+- `PlayerSlot`: owner, cash, `positions[3]{size, entry}`, status (Alive / Liquidated / Cut / Survivor), out-at-checkpoint, notional traded this stage, final equity, claimed, spectator market pubkey.
 - The vault is an associated token account owned by the League PDA.
 - `market_authority`: a separate PDA `["mkt_auth", league]` that holds no data, owns no accounts and is funded with about 0.3 SOL. It signs as creator, payer and resolver for the pm-AMM calls.
 - **Instructions:**
@@ -196,7 +196,7 @@ Never cut: the end-to-end league flow, spectator markets, and the devnet live ru
 | No Pyth feeds on devnet, or no Hermes key | Post updates inside each transaction (Fallback A), or a keeper-written price account (Fallback B) |
 | Running out of devnet SOL | Several faucets; keep the program small; fund the keeper wallet first |
 | All trades lock the single League account | Fine at hackathon scale (48 players); note sharding per player as future work |
-| Players camp in cash | Idle players are cut first |
+| Players camp in cash | Idle players (under 1× the stack of notional traded in the stage) are cut first; trades under 100 chips are rejected |
 | A learning-curve blowup on day 1 | Strict cut order in §4; tests A and B come before any feature work |
 
 ## 8. Verification
