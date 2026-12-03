@@ -4,7 +4,6 @@
 //! Units: prices, chips and PnL are i64 e6 fixed point; sizes are i64
 //! base-asset e6. Products go through i128 and every narrowing is checked.
 
-use anchor_lang::__private::bytemuck;
 use anchor_lang::prelude::*;
 
 use crate::constants::{BPS_DENOM, NUM_MARKETS, PRICE_DECIMALS_E6, TAKER_FEE_BPS};
@@ -17,12 +16,8 @@ const E6_EXPONENT: i64 = 6;
 
 /// A signed position in one market. Size is base-asset e6 (positive = long),
 /// entry is the average entry price in e6, and flat is `{ 0, 0 }`.
-//
-// Explicit bytemuck derives through anchor's re-export, because `#[zero_copy]`
-// needs a direct `bytemuck` dependency that this crate does not have.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
-#[bytemuck(crate = "anchor_lang::__private::bytemuck")]
-#[repr(C)]
+#[zero_copy]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Position {
     pub size: i64,
     pub entry: i64,

@@ -2038,6 +2038,7 @@ name = "perpathon"
 version = "0.1.0"
 dependencies = [
  "anchor-lang",
+ "bytemuck",
  "litesvm",
  "litesvm-token",
  "solana-compute-budget-interface",
