@@ -70,7 +70,8 @@ pub mod perpathon {
 
     /// Creator only, in registration or live: creates the pm-AMM market "will
     /// the player in `slot` survive to the finish?" for a featured slot
-    /// (`slot < MAX_FEATURED`), by CPI signed by the `market_authority` PDA,
+    /// (`slot < MAX_FEATURED`) whose player is still alive, by CPI signed by
+    /// the `market_authority` PDA,
     /// which pays the rent. It closes at the league's expected end.
     pub fn create_spectator_market(
         ctx: Context<CreateSpectatorMarket>,
@@ -91,5 +92,14 @@ pub mod perpathon {
     /// CANCELLED league settles NO).
     pub fn resolve_spectator_market(ctx: Context<ResolveSpectatorMarket>, slot: u8) -> Result<()> {
         instructions::resolve_spectator_market::handle_resolve_spectator_market(ctx, slot)
+    }
+
+    /// Creator only: pays the creator what the `market_authority` PDA holds.
+    /// The whole balance of `source` (the PDA's token account that collects
+    /// the pm-AMM creator fees) moves in any status; all of the PDA's SOL
+    /// moves only once the league is FINISHED or CANCELLED (before that it
+    /// pays for spectator markets, and stays). Settling markets needs no SOL.
+    pub fn sweep_market_authority(ctx: Context<SweepMarketAuthority>) -> Result<()> {
+        instructions::sweep_market_authority::handle_sweep_market_authority(ctx)
     }
 }

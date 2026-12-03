@@ -7,7 +7,7 @@ use crate::{
     },
     errors::PerpathonError,
     pm_amm::{self, program::PmAmm},
-    state::{League, LIVE, REGISTRATION},
+    state::{League, ALIVE, LIVE, REGISTRATION},
 };
 
 /// The league creator opens a pm-AMM binary market on a featured player
@@ -60,8 +60,9 @@ pub struct CreateSpectatorMarket<'info> {
 }
 
 /// Checks that the league is in registration or live, that `slot` is a
-/// featured (`< MAX_FEATURED`), occupied slot without a market, and that the
-/// league is due to end more than pm-AMM's minimum duration from now. Then
+/// featured (`< MAX_FEATURED`), occupied slot whose player is still alive and
+/// has no market yet, and that the league is due to end more than pm-AMM's
+/// minimum duration from now. Then
 /// creates the market, closing at the league's expected end and named
 /// `PRP{league_id}-S{slot}`, and records it in the slot.
 pub fn handle_create_spectator_market(
@@ -80,6 +81,11 @@ pub fn handle_create_spectator_market(
         require!(
             slot < MAX_FEATURED && slot < league.player_count,
             PerpathonError::NotFeatured
+        );
+        // A player already out (liquidated or cut) could only settle NO.
+        require!(
+            league.players[usize::from(slot)].status == ALIVE,
+            PerpathonError::NotAlive
         );
         require!(
             league.players[usize::from(slot)].spectator_market == Pubkey::default(),

@@ -33,7 +33,7 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
 
 **Business model (pitch):**
 - The league creator takes a fee (default 5% of the pot).
-- As the creator of each spectator market, we earn the pm-AMM creator share (50% of its 2% swap fee).
+- The league creator also earns the pm-AMM creator share of each spectator market (50% of its 2% swap fee). It accrues to the league's `market_authority` PDA, and the creator collects it with `sweep_market_authority`. In the leagues we run ourselves, that is us.
 - Later: leagues as a service for perp DEXs, with real trades routed to Phoenix or Pacifica through their builder codes.
 
 ## 2. Game rules (MVP defaults, all configurable per league; these are my calls)
@@ -78,13 +78,14 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
   - `players: [PlayerSlot; 48]`, about 7 KB, which stays under the 10 KB limit for creating an account from a program
 - `PlayerSlot`: owner, cash, `positions[3]{size, entry}`, status (Alive / Liquidated / Cut / Survivor), out-at-checkpoint, notional traded this stage, final equity, claimed, spectator market pubkey.
 - The vault is an associated token account owned by the League PDA.
-- `market_authority`: a separate PDA `["mkt_auth", league]` that holds no data, owns no accounts and is funded with about 0.3 SOL. It signs as creator, payer and resolver for the pm-AMM calls.
+- `market_authority`: a separate PDA `["mkt_auth", league]` that holds no data. It signs as creator, payer and resolver for the pm-AMM calls. It also owns a mUSDC token account (its ATA, which clients create before the first swap), where pm-AMM pays the market creator's share of swap fees. The creator funds it with SOL at `create_league`: each market costs about 0.0392 SOL of rent, so 8 markets need about 0.32 SOL (8 × 0.0392 plus the PDA's own rent floor of about 0.0009 SOL). `sweep_market_authority` pays the creator the fees at any time, and the leftover SOL once the league is finished or cancelled. Markets still settle after that, because resolving needs no SOL.
 - **Instructions:**
   - `create_league`, `join_league`, `trade(market, size_delta)`, `liquidate(slot)`
   - `run_checkpoint()`: anyone can trigger it once it's due; the last one finalizes the league
   - `claim()`: survivor payout, or refund when cancelled; `claim_creator_fee`
   - `create_spectator_market(slot, market_id)`: our program calls pm-AMM's `initialize_market`, signed by `market_authority`
   - `resolve_spectator_market(slot)`: our program calls pm-AMM's `resolve_market` with YES if the player survived, otherwise NO
+  - `sweep_market_authority()`: creator only; pays the creator the `market_authority` PDA's fee balance (at any time) and its SOL (once the league is finished or cancelled)
   - The pm-AMM interface is generated with `declare_program!(pm_amm)` from `idls/pm_amm.json`.
 - **Prices:**
   - **Primary:** run Pyth's open-source price pusher (a Hermes API key from Pyth is needed) to keep the SOL, BTC and ETH feed accounts on devnet fresh every 5–10 s. The program reads them with `get_price_no_older_than(clock, 60, feed_id)`.

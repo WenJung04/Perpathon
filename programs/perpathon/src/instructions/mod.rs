@@ -12,6 +12,7 @@ pub mod liquidate;
 pub mod resolve_spectator_market;
 pub mod run_checkpoint;
 pub mod start_league;
+pub mod sweep_market_authority;
 pub mod trade;
 
 pub use claim::*;
@@ -23,4 +24,5 @@ pub use liquidate::*;
 pub use resolve_spectator_market::*;
 pub use run_checkpoint::*;
 pub use start_league::*;
+pub use sweep_market_authority::*;
 pub use trade::*;

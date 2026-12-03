@@ -14,8 +14,8 @@ use {
     perpathon::{
         constants::MARKET_SOL,
         errors::PerpathonError,
-        pm_amm::types::SwapDirection,
-        state::{CANCELLED, CUT, FINISHED, LIVE, REGISTRATION, SURVIVOR},
+        pm_amm::types::{Side, SwapDirection},
+        state::{ALIVE, CANCELLED, CUT, FINISHED, LIQUIDATED, LIVE, REGISTRATION, SURVIVOR},
     },
     solana_keypair::Keypair,
     solana_signer::Signer,
@@ -41,6 +41,9 @@ const BET: u64 = 10_000_000;
 const BET_FEE_HALF: u64 = BET / 100;
 /// One SOL of position size (base asset e6).
 const ONE_SOL: i64 = 1_000_000;
+/// A 19x long on SOL at 100: liquidatable once SOL falls to 95.5.
+const NINETEEN_X_SOL: i64 = 1_900 * ONE_SOL;
+const SOL_CRASH_E6: i64 = 95_500_000;
 
 /// The pm-AMM market id these tests give the market of `slot`.
 fn market_id(slot: u8) -> u64 {
@@ -330,12 +333,23 @@ fn cancelled_league_markets_resolve_no() {
         PerpathonError::NotLive,
     );
 
+    // The league is over: the creator takes back the SOL budget, all of it.
+    let authority = market_authority_pda(&league);
+    let left = env.lamports(&authority);
+    assert!(left > 0);
+    env.create_token_account(&creator);
+    let creator_sol = env.lamports(&creator.pubkey());
+    env.sweep_market_authority(league, None);
+    assert_eq!(env.lamports(&authority), 0);
+    assert_eq!(env.lamports(&creator.pubkey()), creator_sol + left);
+
     // pm-AMM settles a market only once it has ended ...
     assert_pm_amm_err(
         env.try_resolve_spectator_market(league, 0),
         PM_AMM_MARKET_NOT_EXPIRED,
     );
-    // ... and then nobody survived to the finish: NO wins.
+    // ... and then nobody survived to the finish: NO wins, with the market
+    // authority emptied (settling needs no SOL).
     env.warp_to(end_ts);
     env.resolve_spectator_market(league, 0);
     let market = env.pm_market(market_of(0));
@@ -426,4 +440,188 @@ fn end_ts_too_soon_rejected() {
         env.league(league).players[1].spectator_market,
         Pubkey::default()
     );
+}
+
+#[test]
+fn no_market_on_a_player_who_is_out() {
+    let (mut env, league, players) = live_league(4);
+    let creator = env.creator.clone();
+
+    // p0 goes 19x long and SOL crashes: liquidated.
+    env.trade(&players[0], league, MARKET_SOL, NINETEEN_X_SOL);
+    let now = env.now();
+    env.set_price(MARKET_SOL, SOL_CRASH_E6, now);
+    env.liquidate(league, 0);
+    // Nobody else trades: at the first checkpoint the earliest of them (p1)
+    // keeps the best equity and p2 and p3 are cut. The league goes on.
+    advance_to_checkpoint(&mut env, league, SOL_CRASH_E6);
+    env.run_checkpoint(league);
+    let state = env.league(league);
+    assert_eq!(state.status, LIVE);
+    assert_eq!(state.players[0].status, LIQUIDATED);
+    assert_eq!(state.players[1].status, ALIVE);
+    assert_eq!(state.players[2].status, CUT);
+
+    // A market on a player who is already out would only ever settle NO.
+    for slot in [0u8, 2] {
+        assert_anchor_err(
+            env.try_create_spectator_market(&creator, league, slot, market_id(slot)),
+            PerpathonError::NotAlive,
+        );
+        assert!(!env.account_exists(&market_of(slot)));
+        assert_eq!(
+            env.league(league).players[usize::from(slot)].spectator_market,
+            Pubkey::default()
+        );
+    }
+
+    // The player still in can be featured.
+    env.create_spectator_market(league, 1, market_id(1));
+    assert_eq!(env.league(league).players[1].spectator_market, market_of(1));
+}
+
+#[test]
+fn nobody_resolves_a_spectator_market_directly() {
+    let (mut env, league, _players) = live_league(2);
+    env.create_spectator_market(league, 0, market_id(0));
+    finish_without_trades(&mut env, league);
+    assert_eq!(env.league(league).players[0].status, SURVIVOR);
+    let end_ts = env.pm_market(market_of(0)).end_ts;
+    env.warp_to(end_ts + 1);
+
+    // pm-AMM takes a resolution only from the market's authority, the
+    // league's PDA, which signs only in `resolve_spectator_market`. The
+    // league creator cannot settle the survivor's market NO, and no other
+    // wallet can settle it either.
+    let creator = env.creator.clone();
+    let stranger = env.new_funded_player(0);
+    assert_pm_amm_err(
+        env.try_resolve_market_directly(market_id(0), &creator, Side::No),
+        PM_AMM_UNAUTHORIZED,
+    );
+    assert_pm_amm_err(
+        env.try_resolve_market_directly(market_id(0), &stranger, Side::Yes),
+        PM_AMM_UNAUTHORIZED,
+    );
+    assert!(!env.pm_market(market_of(0)).resolved);
+
+    // League state decides.
+    env.resolve_spectator_market(league, 0);
+    assert_eq!(env.pm_market(market_of(0)).winning_side, WINNING_SIDE_YES);
+}
+
+/// A live league with a market on slot 0, seeded by a keeper, and a
+/// spectator who has bet `BET` on YES: the market authority holds
+/// `BET_FEE_HALF` of fees in its mUSDC account. Returns the spectator and
+/// that fee account.
+fn league_with_swap_fees(players: usize) -> (TestEnv, Pubkey, Vec<Keypair>, Keypair, Pubkey) {
+    let (mut env, league, wallets) = live_league(players);
+    env.create_spectator_market(league, 0, market_id(0));
+    let keeper = env.new_funded_player(FUNDS);
+    env.deposit_liquidity(market_id(0), &keeper, LIQUIDITY);
+    let spectator = env.new_funded_player(FUNDS);
+    env.swap(market_id(0), &spectator, SwapDirection::UsdcToYes, BET, 1);
+    let fees = musdc_ata(&market_authority_pda(&league));
+    assert_eq!(env.token_balance(fees), BET_FEE_HALF);
+    (env, league, wallets, spectator, fees)
+}
+
+#[test]
+fn creator_sweeps_swap_fees_while_live() {
+    let (mut env, league, _players, spectator, fees) = league_with_swap_fees(2);
+    let authority = market_authority_pda(&league);
+    let creator = env.creator.clone();
+    let creator_token = env.create_token_account(&creator);
+    let budget = env.lamports(&authority);
+    let creator_sol = env.lamports(&creator.pubkey());
+
+    // Fees can be swept at any time, here while the league is live ...
+    env.sweep_market_authority(league, Some(fees));
+    assert_eq!(env.token_balance(creator_token), BET_FEE_HALF);
+    assert_eq!(env.token_balance(fees), 0);
+    // ... but the SOL budget stays until the league is over.
+    assert_eq!(env.lamports(&authority), budget);
+    assert_eq!(env.lamports(&creator.pubkey()), creator_sol);
+
+    // The fee account stays open: new fees accrue and are swept again.
+    env.swap(market_id(0), &spectator, SwapDirection::UsdcToYes, BET, 1);
+    assert_eq!(env.token_balance(fees), BET_FEE_HALF);
+    env.sweep_market_authority(league, Some(fees));
+    assert_eq!(env.token_balance(creator_token), 2 * BET_FEE_HALF);
+    assert_eq!(env.token_balance(fees), 0);
+    assert_eq!(env.lamports(&authority), budget);
+}
+
+#[test]
+fn only_the_creator_sweeps_and_only_to_the_creator() {
+    let (mut env, league, players, spectator, fees) = league_with_swap_fees(2);
+    finish_without_trades(&mut env, league);
+    let authority = market_authority_pda(&league);
+    let budget = env.lamports(&authority);
+    let creator = env.creator.clone();
+    let creator_token = env.create_token_account(&creator);
+    let spectator_token = musdc_ata(&spectator.pubkey());
+
+    // A player of the league, and a wallet with no part in it, each naming
+    // their own token account as the recipient.
+    let stranger = env.new_funded_player(0);
+    for signer in [&players[0], &stranger] {
+        assert_anchor_err(
+            env.try_sweep_market_authority(signer, league, Some(fees), musdc_ata(&signer.pubkey())),
+            PerpathonError::Unauthorized,
+        );
+    }
+    // The creator can neither sweep someone else's token account nor send
+    // the fees to one.
+    assert_framework_err(
+        env.try_sweep_market_authority(&creator, league, Some(spectator_token), creator_token),
+        ErrorCode::ConstraintTokenOwner,
+    );
+    assert_framework_err(
+        env.try_sweep_market_authority(&creator, league, Some(fees), spectator_token),
+        ErrorCode::ConstraintTokenOwner,
+    );
+
+    // Nothing moved.
+    assert_eq!(env.token_balance(fees), BET_FEE_HALF);
+    assert_eq!(env.token_balance(creator_token), 0);
+    assert_eq!(env.lamports(&authority), budget);
+
+    env.sweep_market_authority(league, Some(fees));
+    assert_eq!(env.token_balance(creator_token), BET_FEE_HALF);
+    assert_eq!(env.lamports(&authority), 0);
+}
+
+#[test]
+fn sweep_after_finish_returns_the_budget_and_markets_still_resolve() {
+    let (mut env, league, _players) = live_league(4);
+    env.create_spectator_market(league, 0, market_id(0));
+    env.create_spectator_market(league, 1, market_id(1));
+    finish_without_trades(&mut env, league);
+    assert_eq!(env.league(league).status, FINISHED);
+
+    // The SOL left after paying for the two markets goes to the creator, all
+    // of it: the market authority is emptied.
+    let authority = market_authority_pda(&league);
+    let left = env.lamports(&authority);
+    assert!(left > 0);
+    let creator = env.creator.clone();
+    env.create_token_account(&creator);
+    let creator_sol = env.lamports(&creator.pubkey());
+    env.sweep_market_authority(league, None);
+    assert_eq!(env.lamports(&authority), 0);
+    assert!(!env.account_exists(&authority));
+    assert_eq!(env.lamports(&creator.pubkey()), creator_sol + left);
+
+    // A second sweep finds nothing to move.
+    env.sweep_market_authority(league, None);
+    assert_eq!(env.lamports(&creator.pubkey()), creator_sol + left);
+
+    // Settling needs no SOL: the emptied authority still signs.
+    let end_ts = env.pm_market(market_of(0)).end_ts;
+    env.warp_to(end_ts + 1);
+    env.resolve_spectator_market(league, 0);
+    env.resolve_spectator_market(league, 1);
+    assert_eq!(env.pm_market(market_of(0)).winning_side, WINNING_SIDE_YES);
+    assert_eq!(env.pm_market(market_of(1)).winning_side, WINNING_SIDE_NO);
 }

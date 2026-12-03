@@ -31,7 +31,10 @@ use {
             SOL_USD_FEED_ID,
         },
         errors::PerpathonError,
-        pm_amm::{self, types::SwapDirection},
+        pm_amm::{
+            self,
+            types::{Side, SwapDirection},
+        },
         state::League,
         CreateLeagueParams,
     },
@@ -87,6 +90,7 @@ pub const WINNING_SIDE_NO: u8 = 2;
 /// `idl-build`, which `anchor build` uses to compile test targets.
 pub const PM_AMM_MARKET_ALREADY_RESOLVED: u32 = 6000;
 pub const PM_AMM_MARKET_NOT_EXPIRED: u32 = 6003;
+pub const PM_AMM_UNAUTHORIZED: u32 = 6008;
 
 /// pm-AMM's protocol DAO. `swap` takes a 2% fee on the USDC leg and pays
 /// half of it to the DAO's collateral account and half to the market
@@ -779,6 +783,73 @@ impl TestEnv {
         self.send(&[ix], &[])
     }
 
+    /// `signer` calls pm-AMM's `resolve_market` on market `market_id` directly,
+    /// bypassing the program.
+    pub fn try_resolve_market_directly(
+        &mut self,
+        market_id: u64,
+        signer: &Keypair,
+        winning_side: Side,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let ix = Instruction::new_with_bytes(
+            pm_amm::ID,
+            &pm_amm::client::args::ResolveMarket { winning_side }.data(),
+            pm_amm::client::accounts::ResolveMarket {
+                signer: signer.pubkey(),
+                market: MarketAccounts::derive(market_id).market,
+            }
+            .to_account_metas(None),
+        );
+        self.send(&[ix], &[signer])
+    }
+
+    /// `self.creator` sweeps the league's market authority into its own
+    /// wallet and mUSDC ATA (which must exist): the fees held in `source`, if
+    /// given, and the SOL once the league is over.
+    pub fn sweep_market_authority(
+        &mut self,
+        league: Pubkey,
+        source: Option<Pubkey>,
+    ) -> TransactionMetadata {
+        let creator = Arc::clone(&self.creator);
+        let creator_token = musdc_ata(&creator.pubkey());
+        self.try_sweep_market_authority(&creator, league, source, creator_token)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "sweep_market_authority failed: {:?}\n{}",
+                    e.err,
+                    e.meta.pretty_logs()
+                )
+            })
+    }
+
+    /// `creator` (any signer, to test the creator check) sweeps with explicit
+    /// `source` and `creator_token` accounts.
+    pub fn try_sweep_market_authority(
+        &mut self,
+        creator: &Keypair,
+        league: Pubkey,
+        source: Option<Pubkey>,
+        creator_token: Pubkey,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let ix = Instruction::new_with_bytes(
+            perpathon::ID,
+            &perpathon::instruction::SweepMarketAuthority {}.data(),
+            perpathon::accounts::SweepMarketAuthority {
+                creator: creator.pubkey(),
+                league,
+                market_authority: market_authority_pda(&league),
+                mint: MUSDC,
+                source,
+                creator_token,
+                token_program: spl_token::ID,
+                system_program: system_program::ID,
+            }
+            .to_account_metas(None),
+        );
+        self.send(&[ix], &[creator])
+    }
+
     /// `lp` deposits `amount` mUSDC from its token account into pm-AMM market
     /// `market_id` as liquidity, straight to pm-AMM.
     pub fn deposit_liquidity(
@@ -1041,16 +1112,29 @@ pub fn assert_framework_err<T: Debug>(
     assert_custom_err(result, expected.into(), expected);
 }
 
-/// `assert_anchor_err` for a pm-AMM error code (`PM_AMM_*`).
+/// `assert_anchor_err` for a pm-AMM error code (`PM_AMM_*`). The logs must
+/// show pm-AMM itself failing with it: its codes start at 6000 like
+/// perpathon's, so the code alone does not say which program refused.
 pub fn assert_pm_amm_err<T: Debug>(result: Result<T, FailedTransactionMetadata>, code: u32) {
-    assert_custom_err(result, code, format!("pm-AMM error {code}"));
+    let failed = assert_custom_err(result, code, format!("pm-AMM error {code}"));
+    let line = format!(
+        "Program {} failed: custom program error: {code:#x}",
+        pm_amm::ID
+    );
+    assert!(
+        failed.meta.logs.contains(&line),
+        "custom error {code} did not come from pm-AMM\n{}",
+        failed.meta.pretty_logs()
+    );
 }
 
+/// Asserts the transaction failed with custom error `code`, and returns the
+/// failure for further checks.
 fn assert_custom_err<T: Debug>(
     result: Result<T, FailedTransactionMetadata>,
     code: u32,
     expected: impl Debug,
-) {
+) -> FailedTransactionMetadata {
     let failed = match result {
         Ok(ok) => panic!("expected {expected:?}, but the transaction succeeded: {ok:?}"),
         Err(failed) => failed,
@@ -1063,4 +1147,5 @@ fn assert_custom_err<T: Debug>(
             failed.meta.pretty_logs()
         ),
     }
+    failed
 }
