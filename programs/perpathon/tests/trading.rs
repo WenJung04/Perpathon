@@ -1,0 +1,324 @@
+mod common;
+
+use {
+    anchor_lang::{
+        error::ErrorCode,
+        prelude::{Clock, Pubkey},
+    },
+    common::*,
+    perpathon::{
+        constants::{MARKET_BTC, MARKET_ETH, MARKET_SOL},
+        errors::PerpathonError,
+        state::{PlayerSlot, ALIVE, LIQUIDATED},
+    },
+    pyth_solana_receiver_sdk::price_update::VerificationLevel,
+    solana_keypair::Keypair,
+    solana_signer::Signer,
+};
+
+const START_CHIPS: i64 = 10_000_000_000;
+const ONE_HOUR: i64 = 3_600;
+/// `default_params`: a stage lasts 600 s.
+const STAGE_SECS: i64 = 600;
+
+/// A live league (default params) with two players, alice in slot 0 and bob in
+/// slot 1, and the clock at `start_ts` with fresh default prices.
+fn live_league() -> (TestEnv, Pubkey, Keypair, Keypair) {
+    let (mut env, league, alice, bob, start_ts) = registered_league();
+    env.warp_to(start_ts);
+    env.start_league(league);
+    env.set_default_prices();
+    (env, league, alice, bob)
+}
+
+/// A registration-phase league with two joined players, and its `start_ts`.
+fn registered_league() -> (TestEnv, Pubkey, Keypair, Keypair, i64) {
+    let mut env = TestEnv::new();
+    let start_ts = env.now() + ONE_HOUR;
+    let league = env.create_league(env.default_params(start_ts));
+    let alice = env.new_funded_player(100_000_000);
+    let bob = env.new_funded_player(100_000_000);
+    env.join(&alice, league);
+    env.join(&bob, league);
+    (env, league, alice, bob, start_ts)
+}
+
+fn slot_of(env: &TestEnv, league: Pubkey, index: usize) -> PlayerSlot {
+    env.league(league).players[index]
+}
+
+/// Publishes SOL at `price_e6` as of now.
+fn set_sol_now(env: &mut TestEnv, price_e6: i64) {
+    let now = env.now();
+    env.set_price(MARKET_SOL, price_e6, now);
+}
+
+#[test]
+fn long_sol_then_close_in_profit() {
+    let (mut env, league, alice, _bob) = live_league();
+
+    set_sol_now(&mut env, 100_000_000);
+    env.trade(&alice, league, MARKET_SOL, 2_000_000);
+    let open = slot_of(&env, league, 0);
+    assert_eq!(open.positions[0].size, 2_000_000);
+    assert_eq!(open.positions[0].entry, 100_000_000);
+    // Opening realises nothing; only the fee on 200 chips of notional is paid.
+    assert_eq!(open.cash, START_CHIPS - 100_000);
+
+    set_sol_now(&mut env, 110_000_000);
+    env.trade(&alice, league, MARKET_SOL, -2_000_000);
+
+    // +20 chips of PnL, minus the fees on 200 and 220 chips of notional.
+    let state = env.league(league);
+    let slot = state.players[0];
+    assert_eq!(slot.cash, 10_000_000_000 + 20_000_000 - 100_000 - 110_000);
+    assert_eq!(slot.positions[0].size, 0);
+    assert_eq!(slot.positions[0].entry, 0);
+    assert_eq!(slot.traded_this_stage, 1);
+    assert_eq!(slot.status, ALIVE);
+    assert_eq!(state.trade_count, 2);
+    assert_eq!(state.volume_notional, 200_000_000 + 220_000_000);
+    // Bob never traded.
+    assert_eq!(state.players[1].traded_this_stage, 0);
+    assert_eq!(state.players[1].cash, START_CHIPS);
+}
+
+#[test]
+fn over_20x_rejected() {
+    let (mut env, league, alice, _bob) = live_league();
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, 2_000_000_001),
+        PerpathonError::MarginExceeded,
+    );
+    // A rejected trade leaves no trace.
+    let state = env.league(league);
+    assert_eq!(state.trade_count, 0);
+    assert_eq!(state.players[0].cash, START_CHIPS);
+    assert_eq!(state.players[0].traded_this_stage, 0);
+}
+
+#[test]
+fn stale_price_rejected() {
+    let (mut env, league, alice, _bob) = live_league();
+    let now = env.now();
+
+    env.set_price(MARKET_SOL, 100_000_000, now - 61);
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
+        PerpathonError::StalePrice,
+    );
+
+    // Exactly 60 s old is still acceptable.
+    env.set_price(MARKET_SOL, 100_000_000, now - 60);
+    env.trade(&alice, league, MARKET_SOL, 1_000_000);
+}
+
+#[test]
+fn wrong_feed_rejected() {
+    let (mut env, league, alice, _bob) = live_league();
+    let [sol, btc, eth] = price_addresses();
+
+    // Real accounts, wrong positions: the BTC feed passed as the SOL price.
+    assert_anchor_err(
+        env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, [btc, sol, eth]),
+        PerpathonError::WrongPriceFeed,
+    );
+
+    // An account at an arbitrary address carrying some unrelated feed.
+    let unrelated = Pubkey::new_unique();
+    env.set_price_account(unrelated, [7; 32], 4_000_000_000, env.now());
+    assert_anchor_err(
+        env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, [sol, btc, unrelated]),
+        PerpathonError::WrongPriceFeed,
+    );
+
+    // The check is the feed ID, not the address: the right feed anywhere works.
+    let elsewhere = Pubkey::new_unique();
+    env.set_price_account(elsewhere, feed_id_of(MARKET_SOL), 100_000_000, env.now());
+    env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, [elsewhere, btc, eth])
+        .expect("a SOL feed at another address is a valid SOL price");
+}
+
+#[test]
+fn unverified_or_foreign_price_rejected() {
+    let (mut env, league, alice, _bob) = live_league();
+    let [sol, btc, eth] = price_addresses();
+    let now = env.now();
+    let slot = env.svm.get_sysvar::<Clock>().slot;
+
+    // Signatures only partly verified: not good enough to mark a position.
+    let mut partial = price_update(feed_id_of(MARKET_SOL), 100_000_000, now, slot);
+    partial.verification_level = VerificationLevel::Partial { num_signatures: 5 };
+    env.write_price_update(sol, PYTH_RECEIVER_ID, &partial);
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
+        PerpathonError::StalePrice,
+    );
+
+    // A well-formed update owned by some other program is a forgery.
+    let forged = price_update(feed_id_of(MARKET_SOL), 100_000_000, now, slot);
+    env.write_price_update(sol, perpathon::ID, &forged);
+    assert_framework_err(
+        env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, [sol, btc, eth]),
+        ErrorCode::AccountOwnedByWrongProgram,
+    );
+}
+
+#[test]
+fn nonpositive_price_rejected() {
+    let (mut env, league, alice, _bob) = live_league();
+    let now = env.now();
+
+    // Zero and negative, on the traded market and on markets that are only
+    // marks: every feed is read, so every feed is checked.
+    for (market, price_e6) in [
+        (MARKET_SOL, 0),
+        (MARKET_SOL, -1),
+        (MARKET_BTC, 0),
+        (MARKET_ETH, -5_000_000),
+    ] {
+        env.set_default_prices();
+        env.set_price(market, price_e6, now);
+        assert_anchor_err(
+            env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
+            PerpathonError::InvalidPrice,
+        );
+    }
+}
+
+#[test]
+fn trade_before_start_rejected() {
+    let (mut env, league, alice, _bob, _start_ts) = registered_league();
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
+        PerpathonError::NotLive,
+    );
+}
+
+#[test]
+fn trade_input_checks() {
+    let (mut env, league, alice, _bob) = live_league();
+
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, 0),
+        PerpathonError::ZeroSize,
+    );
+    assert_anchor_err(
+        env.try_trade(&alice, league, 3, 1_000_000),
+        PerpathonError::InvalidParams,
+    );
+    // Only seated players trade.
+    let stranger = env.new_funded_player(0);
+    assert_anchor_err(
+        env.try_trade(&stranger, league, MARKET_SOL, 1_000_000),
+        PerpathonError::NotAlive,
+    );
+}
+
+#[test]
+fn trading_stops_when_the_stage_closes() {
+    let (mut env, league, alice, _bob) = live_league();
+    let start_ts = env.league(league).start_ts;
+
+    // The last second of the stage still trades; the boundary does not.
+    env.warp_to(start_ts + STAGE_SECS - 1);
+    env.set_default_prices();
+    env.trade(&alice, league, MARKET_SOL, 1_000_000);
+
+    env.warp_to(start_ts + STAGE_SECS);
+    env.set_default_prices();
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
+        PerpathonError::StageClosed,
+    );
+}
+
+#[test]
+fn liquidate_underwater_player() {
+    let (mut env, league, alice, bob) = live_league();
+
+    // 19x after the fee: equity 9_905 chips on 190_000 notional passes 20x.
+    set_sol_now(&mut env, 100_000_000);
+    env.trade(&alice, league, MARKET_SOL, 1_900_000_000);
+    assert_eq!(slot_of(&env, league, 0).cash, START_CHIPS - 95_000_000);
+
+    // SOL at 95.5: equity 1_355 chips < 5% of 181_450 chips of notional.
+    set_sol_now(&mut env, 95_500_000);
+    env.liquidate(league, 0);
+
+    let state = env.league(league);
+    let slot = state.players[0];
+    assert_eq!(slot.owner, alice.pubkey());
+    assert_eq!(slot.status, LIQUIDATED);
+    assert_eq!(slot.out_at_checkpoint, state.checkpoints_done);
+    assert_eq!(slot.cash, 0);
+    assert!(slot.positions.iter().all(|p| p.size == 0 && p.entry == 0));
+    // Bob is untouched.
+    assert_eq!(state.players[1].owner, bob.pubkey());
+    assert_eq!(state.players[1].status, ALIVE);
+    assert_eq!(state.players[1].cash, START_CHIPS);
+
+    // Already out.
+    assert_anchor_err(env.try_liquidate(league, 0), PerpathonError::NotAlive);
+
+    // And no longer able to trade.
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
+        PerpathonError::NotAlive,
+    );
+}
+
+#[test]
+fn liquidate_healthy_player_fails() {
+    let (mut env, league, alice, _bob) = live_league();
+
+    // Flat: nothing to liquidate.
+    assert_anchor_err(
+        env.try_liquidate(league, 0),
+        PerpathonError::NotLiquidatable,
+    );
+
+    // Leveraged but well above maintenance margin.
+    env.trade(&alice, league, MARKET_SOL, 1_000_000_000);
+    assert_anchor_err(
+        env.try_liquidate(league, 0),
+        PerpathonError::NotLiquidatable,
+    );
+    assert_eq!(slot_of(&env, league, 0).status, ALIVE);
+}
+
+#[test]
+fn liquidate_slot_checks() {
+    let (mut env, league, _alice, _bob) = live_league();
+
+    // An empty slot and an out-of-range slot are not alive players.
+    assert_anchor_err(env.try_liquidate(league, 2), PerpathonError::NotAlive);
+    assert_anchor_err(env.try_liquidate(league, 48), PerpathonError::NotAlive);
+    assert_anchor_err(env.try_liquidate(league, u8::MAX), PerpathonError::NotAlive);
+
+    // Before the league is live there is nothing to liquidate.
+    let (mut env, league, _alice, _bob, _start_ts) = registered_league();
+    assert_anchor_err(env.try_liquidate(league, 0), PerpathonError::NotLive);
+}
+
+#[test]
+fn underwater_player_cannot_trade_but_can_be_liquidated_after_the_stage() {
+    let (mut env, league, alice, _bob) = live_league();
+    set_sol_now(&mut env, 100_000_000);
+    env.trade(&alice, league, MARKET_SOL, 1_900_000_000);
+
+    set_sol_now(&mut env, 95_500_000);
+    // Underwater, even closing the position is refused: liquidation owns it.
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, -1_900_000_000),
+        PerpathonError::MarginExceeded,
+    );
+
+    // Past the stage end (checkpoint not yet run) liquidation still works.
+    let next_checkpoint = env.league(league).next_checkpoint_ts();
+    env.warp_to(next_checkpoint + 1);
+    env.set_default_prices();
+    set_sol_now(&mut env, 95_500_000);
+    env.liquidate(league, 0);
+    assert_eq!(slot_of(&env, league, 0).status, LIQUIDATED);
+}

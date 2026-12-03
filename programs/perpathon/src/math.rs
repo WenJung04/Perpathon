@@ -109,6 +109,11 @@ pub fn apply_fill(pos: Position, delta: i64, price: i64) -> Result<(Position, i6
     ))
 }
 
+/// Notional of one fill, `|delta| * price`, in e6 chips.
+pub fn fill_notional(delta: i64, price: i64) -> Result<i64> {
+    narrow(mul_e6(i128::from(delta).abs(), i128::from(price))?)
+}
+
 /// Total absolute notional (`sum |size| * mark`) in e6 chips.
 pub fn notional(positions: &[Position; NUM_MARKETS], marks: &[i64; NUM_MARKETS]) -> Result<i64> {
     let mut total: i128 = 0;
@@ -287,6 +292,16 @@ mod tests {
             160_000_000_000,
             20
         )); // over but reducing ok
+    }
+    #[test]
+    fn fill_notional_ignores_direction_and_checks_overflow() {
+        assert_eq!(fill_notional(2_000_000, 110_000_000).unwrap(), 220_000_000);
+        assert_eq!(fill_notional(-2_000_000, 110_000_000).unwrap(), 220_000_000);
+        // |i64::MIN| does not fit an i64.
+        assert_err(
+            fill_notional(i64::MIN, 1_000_000),
+            PerpathonError::MathOverflow,
+        );
     }
     #[test]
     fn fee_is_5_bps() {

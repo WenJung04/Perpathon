@@ -16,7 +16,7 @@ use {
             program_pack::Pack,
             system_program,
         },
-        Discriminator, InstructionData, ToAccountMetas,
+        AccountSerialize, Discriminator, InstructionData, ToAccountMetas,
     },
     anchor_spl::associated_token::{self, get_associated_token_address},
     litesvm::{
@@ -25,11 +25,17 @@ use {
     },
     litesvm_token::{get_spl_account, spl_token, CreateAssociatedTokenAccount, MintTo},
     perpathon::{
-        constants::{LEAGUE_SEED, MARKET_AUTH_SEED},
+        constants::{
+            BTC_USD_FEED_ID, ETH_USD_FEED_ID, LEAGUE_SEED, MARKET_AUTH_SEED, MARKET_BTC,
+            MARKET_ETH, MARKET_SOL, NUM_MARKETS, SOL_USD_FEED_ID,
+        },
         errors::PerpathonError,
         pm_amm,
         state::League,
         CreateLeagueParams,
+    },
+    pyth_solana_receiver_sdk::price_update::{
+        get_feed_id_from_hex, FeedId, PriceFeedMessage, PriceUpdateV2, VerificationLevel,
     },
     solana_keypair::Keypair,
     solana_message::{Message, VersionedMessage},
@@ -52,6 +58,16 @@ pub const START_CLOCK_UNIX_TS: i64 = 1_796_342_400;
 /// The league id `default_params` uses; override it to create a second league
 /// with the same creator.
 pub const DEFAULT_LEAGUE_ID: u64 = 1;
+
+/// The Pyth Solana Receiver program, owner of every `PriceUpdateV2` account.
+/// It is not deployed in the SVM: price accounts are written directly.
+pub const PYTH_RECEIVER_ID: Pubkey = pyth_solana_receiver_sdk::ID;
+
+/// `TestEnv::new` starts every market at these prices (SOL, BTC, ETH), in USD.
+pub const DEFAULT_PRICES_USD: [i64; NUM_MARKETS] = [100, 100_000, 4_000];
+
+/// Pyth's exponent for the test prices; the raw price is `price_e6 * 100`.
+const TEST_PRICE_EXPONENT: i32 = -8;
 
 pub struct TestEnv {
     pub svm: LiteSVM,
@@ -113,12 +129,14 @@ impl TestEnv {
         let creator = Keypair::new();
         svm.airdrop(&creator.pubkey(), 100 * LAMPORTS_PER_SOL)
             .unwrap();
-        Self {
+        let mut env = Self {
             svm,
             payer,
             creator: Arc::new(creator),
             musdc_authority,
-        }
+        };
+        env.set_default_prices();
+        env
     }
 
     /// Unix time of the SVM clock.
@@ -282,6 +300,140 @@ impl TestEnv {
         self.send(&[ix], &[])
     }
 
+    /// Publishes the price of `market` (USD x 1e6) at the market's test price
+    /// account, as a fully verified update: exponent -8, tiny confidence,
+    /// posted in the current slot.
+    pub fn set_price(&mut self, market: u8, price_e6: i64, publish_ts: i64) {
+        self.set_price_account(
+            price_address(market),
+            feed_id_of(market),
+            price_e6,
+            publish_ts,
+        );
+    }
+
+    /// Resets all three markets to `DEFAULT_PRICES_USD`, published now.
+    pub fn set_default_prices(&mut self) {
+        let now = self.now();
+        for (market, usd) in (0u8..).zip(DEFAULT_PRICES_USD) {
+            self.set_price(market, usd * 1_000_000, now);
+        }
+    }
+
+    /// Lower-level `set_price`: a fully verified price update for an arbitrary
+    /// `feed_id`, at an arbitrary `address`.
+    pub fn set_price_account(
+        &mut self,
+        address: Pubkey,
+        feed_id: FeedId,
+        price_e6: i64,
+        publish_ts: i64,
+    ) {
+        let slot = self.svm.get_sysvar::<Clock>().slot;
+        let update = price_update(feed_id, price_e6, publish_ts, slot);
+        self.write_price_update(address, PYTH_RECEIVER_ID, &update);
+    }
+
+    /// Lowest level: writes `update` (with its Anchor discriminator) to
+    /// `address`, owned by `owner`. Lets a test forge an unverified update or
+    /// a price account owned by the wrong program.
+    pub fn write_price_update(&mut self, address: Pubkey, owner: Pubkey, update: &PriceUpdateV2) {
+        let mut data = Vec::with_capacity(PriceUpdateV2::LEN);
+        update
+            .try_serialize(&mut data)
+            .expect("serialize price update");
+        self.svm
+            .set_account(
+                address,
+                Account {
+                    lamports: self.svm.minimum_balance_for_rent_exemption(data.len()),
+                    data,
+                    owner,
+                    executable: false,
+                    rent_epoch: 0,
+                },
+            )
+            .unwrap();
+    }
+
+    /// `player` trades `size_delta` (base asset, e6, signed) of `market`
+    /// against the default price accounts.
+    pub fn trade(
+        &mut self,
+        player: &Keypair,
+        league: Pubkey,
+        market: u8,
+        size_delta: i64,
+    ) -> TransactionMetadata {
+        self.try_trade(player, league, market, size_delta)
+            .unwrap_or_else(|e| panic!("trade failed: {:?}\n{}", e.err, e.meta.pretty_logs()))
+    }
+
+    pub fn try_trade(
+        &mut self,
+        player: &Keypair,
+        league: Pubkey,
+        market: u8,
+        size_delta: i64,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        self.try_trade_with_prices(player, league, market, size_delta, price_addresses())
+    }
+
+    /// `try_trade` with explicit `[sol, btc, eth]` price accounts.
+    pub fn try_trade_with_prices(
+        &mut self,
+        player: &Keypair,
+        league: Pubkey,
+        market: u8,
+        size_delta: i64,
+        [sol_price, btc_price, eth_price]: [Pubkey; NUM_MARKETS],
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let ix = Instruction::new_with_bytes(
+            perpathon::ID,
+            &perpathon::instruction::Trade {
+                market_index: market,
+                size_delta,
+            }
+            .data(),
+            perpathon::accounts::Trade {
+                player: player.pubkey(),
+                league,
+                sol_price,
+                btc_price,
+                eth_price,
+            }
+            .to_account_metas(None),
+        );
+        self.send(&[ix], &[player])
+    }
+
+    /// Permissionless: the fee payer cranks the liquidation of league slot `slot`.
+    pub fn liquidate(&mut self, league: Pubkey, slot: u8) -> TransactionMetadata {
+        self.try_liquidate(league, slot)
+            .unwrap_or_else(|e| panic!("liquidate failed: {:?}\n{}", e.err, e.meta.pretty_logs()))
+    }
+
+    pub fn try_liquidate(
+        &mut self,
+        league: Pubkey,
+        slot: u8,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let [sol_price, btc_price, eth_price] = price_addresses();
+        let ix = Instruction::new_with_bytes(
+            perpathon::ID,
+            &perpathon::instruction::Liquidate { slot }.data(),
+            perpathon::accounts::Liquidate {
+                cranker: self.payer.pubkey(),
+                league,
+                sol_price,
+                btc_price,
+                eth_price,
+            }
+            .to_account_metas(None),
+        );
+        self.send(&[ix], &[])
+    }
+
     /// Decodes the zero-copy league account (discriminator + bytemuck).
     pub fn league(&self, league: Pubkey) -> League {
         let account = self
@@ -331,17 +483,81 @@ pub fn musdc_ata(owner: &Pubkey) -> Pubkey {
     get_associated_token_address(owner, &MUSDC)
 }
 
+/// Fixed address of `market`'s price account in the test SVM.
+pub fn price_address(market: u8) -> Pubkey {
+    assert!(usize::from(market) < NUM_MARKETS, "no such market {market}");
+    Pubkey::new_from_array([0xA0 + market; 32])
+}
+
+/// `[sol, btc, eth]` price account addresses, the order `trade` and
+/// `liquidate` take them in.
+pub fn price_addresses() -> [Pubkey; NUM_MARKETS] {
+    [MARKET_SOL, MARKET_BTC, MARKET_ETH].map(price_address)
+}
+
+/// The Pyth feed ID of `market`'s USD price.
+pub fn feed_id_of(market: u8) -> FeedId {
+    let hex = match market {
+        MARKET_SOL => SOL_USD_FEED_ID,
+        MARKET_BTC => BTC_USD_FEED_ID,
+        MARKET_ETH => ETH_USD_FEED_ID,
+        _ => panic!("no such market {market}"),
+    };
+    get_feed_id_from_hex(hex).expect("valid feed id constant")
+}
+
+/// A fully verified update with exponent -8 and a small confidence interval.
+pub fn price_update(
+    feed_id: FeedId,
+    price_e6: i64,
+    publish_ts: i64,
+    posted_slot: u64,
+) -> PriceUpdateV2 {
+    let raw_price = price_e6 * 100;
+    PriceUpdateV2 {
+        write_authority: Pubkey::default(),
+        verification_level: VerificationLevel::Full,
+        price_message: PriceFeedMessage {
+            feed_id,
+            price: raw_price,
+            conf: 1_000,
+            exponent: TEST_PRICE_EXPONENT,
+            publish_time: publish_ts,
+            prev_publish_time: publish_ts - 1,
+            ema_price: raw_price,
+            ema_conf: 1_000,
+        },
+        posted_slot,
+    }
+}
+
 /// Asserts the transaction failed with exactly this perpathon error, so a test
 /// proves WHICH check fired and not merely that something failed.
 pub fn assert_anchor_err<T: Debug>(
     result: Result<T, FailedTransactionMetadata>,
     expected: PerpathonError,
 ) {
+    assert_custom_err(result, u32::from(expected), expected);
+}
+
+/// `assert_anchor_err` for an error that is not a `PerpathonError`, e.g. one
+/// of Anchor's own account checks.
+pub fn assert_framework_err<T: Debug>(
+    result: Result<T, FailedTransactionMetadata>,
+    expected: anchor_lang::error::ErrorCode,
+) {
+    assert_custom_err(result, expected.into(), expected);
+}
+
+fn assert_custom_err<T: Debug>(
+    result: Result<T, FailedTransactionMetadata>,
+    code: u32,
+    expected: impl Debug,
+) {
     let failed = match result {
         Ok(ok) => panic!("expected {expected:?}, but the transaction succeeded: {ok:?}"),
         Err(failed) => failed,
     };
-    let code = u32::from(expected);
     match &failed.err {
         TransactionError::InstructionError(_, InstructionError::Custom(actual))
             if *actual == code => {}

@@ -46,4 +46,6 @@ pub enum PerpathonError {
     TooEarly,
     #[msg("League has already started")]
     AlreadyStarted,
+    #[msg("Oracle price is not positive")]
+    InvalidPrice,
 }

@@ -4,6 +4,7 @@ pub mod constants;
 pub mod errors;
 pub mod instructions;
 pub mod math;
+pub mod price;
 pub mod spike;
 pub mod state;
 
@@ -33,6 +34,19 @@ pub mod perpathon {
     /// otherwise cancels the league.
     pub fn start_league(ctx: Context<StartLeague>) -> Result<()> {
         instructions::start_league::handle_start_league(ctx)
+    }
+
+    /// Fills `size_delta` (signed, base asset e6) of a market at its Pyth mark,
+    /// settling realised PnL and the taker fee in cash, if the player stays
+    /// within the league's maximum leverage.
+    pub fn trade(ctx: Context<Trade>, market_index: u8, size_delta: i64) -> Result<()> {
+        instructions::trade::handle_trade(ctx, market_index, size_delta)
+    }
+
+    /// Permissionless: eliminates a player whose equity is below the
+    /// maintenance margin at the current Pyth marks.
+    pub fn liquidate(ctx: Context<Liquidate>, slot: u8) -> Result<()> {
+        instructions::liquidate::handle_liquidate(ctx, slot)
     }
 
     /// Test A spike: create a pm-AMM market with the `spike_auth` PDA as authority.
