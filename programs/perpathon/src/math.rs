@@ -230,6 +230,28 @@ pub fn payout(distributable: u64, final_equity: u64, total_final_equity: u64) ->
     share.min(u128::from(distributable)) as u64
 }
 
+/// The creator's cut of the pot, `pot * fee_bps / 10_000`, floored and never
+/// above the pot.
+pub fn creator_fee(pot: u64, fee_bps: u16) -> u64 {
+    let fee = u128::from(pot) * u128::from(fee_bps) / BPS as u128;
+    // `fee <= pot` for any `fee_bps <= 10_000`; the clamp keeps it true for
+    // any input, so the distributable amount below cannot underflow.
+    fee.min(u128::from(pot)) as u64
+}
+
+/// What the players share: the pot net of the creator fee.
+pub fn distributable(pot: u64, fee_bps: u16) -> u64 {
+    pot - creator_fee(pot, fee_bps)
+}
+
+/// One player's equal share of `distributable`, floored; the fallback payout
+/// when nobody survived. Zero for an empty league instead of dividing by zero.
+pub fn equal_share(distributable: u64, player_count: u8) -> u64 {
+    distributable
+        .checked_div(u64::from(player_count))
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,6 +419,27 @@ mod tests {
     #[test]
     fn payout_zero_total_is_zero() {
         assert_eq!(payout(28_500_000, 0, 0), 0);
+    }
+    #[test]
+    fn creator_fee_floors_and_distributable_is_the_rest() {
+        assert_eq!(creator_fee(40_000_000, 500), 2_000_000);
+        assert_eq!(distributable(40_000_000, 500), 38_000_000);
+        // 5% of 19 units is 0.95: the creator gets 0, the players all 19.
+        assert_eq!(creator_fee(19, 500), 0);
+        assert_eq!(distributable(19, 500), 19);
+        // The fee and the distributable amount always add up to the pot.
+        for (pot, bps) in [(1, 2_000), (7, 333), (u64::MAX, 2_000), (123_456_789, 1)] {
+            assert_eq!(creator_fee(pot, bps) + distributable(pot, bps), pot);
+        }
+        // A fee above 100% is clamped to the pot, never underflows.
+        assert_eq!(creator_fee(1_000, u16::MAX), 1_000);
+        assert_eq!(distributable(1_000, u16::MAX), 0);
+    }
+    #[test]
+    fn equal_share_floors_and_tolerates_no_players() {
+        assert_eq!(equal_share(38_000_000, 4), 9_500_000);
+        assert_eq!(equal_share(10, 3), 3);
+        assert_eq!(equal_share(10, 0), 0);
     }
 
     fn assert_err<T: std::fmt::Debug>(res: Result<T>, want: PerpathonError) {

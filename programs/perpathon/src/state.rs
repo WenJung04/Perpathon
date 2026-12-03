@@ -56,6 +56,17 @@ pub struct PlayerSlot {
     pub _pad: [u8; 3],
 }
 
+impl PlayerSlot {
+    /// Liquidation (by `liquidate` or a checkpoint's margin sweep): the
+    /// player is out, the positions are closed and the chips are gone.
+    pub fn liquidate(&mut self, checkpoints_done: u8) {
+        self.status = LIQUIDATED;
+        self.out_at_checkpoint = checkpoints_done;
+        self.positions = [Position { size: 0, entry: 0 }; NUM_MARKETS];
+        self.cash = 0;
+    }
+}
+
 #[account(zero_copy)]
 pub struct League {
     pub creator: Pubkey,

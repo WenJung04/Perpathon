@@ -3,14 +3,20 @@
 //! The glob re-exports are required so Anchor's generated account modules
 //! (`__client_accounts_*`) resolve at the crate root.
 
+pub mod claim;
+pub mod claim_creator_fee;
 pub mod create_league;
 pub mod join_league;
 pub mod liquidate;
+pub mod run_checkpoint;
 pub mod start_league;
 pub mod trade;
 
+pub use claim::*;
+pub use claim_creator_fee::*;
 pub use create_league::*;
 pub use join_league::*;
 pub use liquidate::*;
+pub use run_checkpoint::*;
 pub use start_league::*;
 pub use trade::*;

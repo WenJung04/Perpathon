@@ -7,6 +7,7 @@ pub mod math;
 pub mod price;
 pub mod spike;
 pub mod state;
+pub mod vault;
 
 pub use instructions::*;
 pub use spike::*;
@@ -47,6 +48,24 @@ pub mod perpathon {
     /// maintenance margin at the current Pyth marks.
     pub fn liquidate(ctx: Context<Liquidate>, slot: u8) -> Result<()> {
         instructions::liquidate::handle_liquidate(ctx, slot)
+    }
+
+    /// Permissionless: once a stage is over, liquidates players below
+    /// maintenance margin, cuts the idle and the bottom of the active, and
+    /// starts the next stage. The last checkpoint finishes the league.
+    pub fn run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
+        instructions::run_checkpoint::handle_run_checkpoint(ctx)
+    }
+
+    /// Pays the signer their share of a finished league's pot, or refunds
+    /// their buy-in if the league was cancelled. Once per player.
+    pub fn claim(ctx: Context<Claim>) -> Result<()> {
+        instructions::claim::handle_claim(ctx)
+    }
+
+    /// Pays the creator their fee from a finished league's pot, once.
+    pub fn claim_creator_fee(ctx: Context<ClaimCreatorFee>) -> Result<()> {
+        instructions::claim_creator_fee::handle_claim_creator_fee(ctx)
     }
 
     /// Test A spike: create a pm-AMM market with the `spike_auth` PDA as authority.

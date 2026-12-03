@@ -2,11 +2,10 @@ use anchor_lang::prelude::*;
 use pyth_solana_receiver_sdk::price_update::PriceUpdateV2;
 
 use crate::{
-    constants::NUM_MARKETS,
     errors::PerpathonError,
-    math::{equity, is_liquidatable, notional, Position},
+    math::{equity, is_liquidatable, notional},
     price::read_marks,
-    state::{League, ALIVE, LIQUIDATED, LIVE},
+    state::{League, ALIVE, LIVE},
 };
 
 /// Permissionless: anyone can liquidate an alive player below maintenance
@@ -44,12 +43,7 @@ pub fn handle_liquidate(ctx: Context<Liquidate>, slot: u8) -> Result<()> {
         PerpathonError::NotLiquidatable
     );
 
-    // The player is out: the position is closed and the chips are gone.
     let checkpoints_done = league.checkpoints_done;
-    let slot = &mut league.players[index];
-    slot.status = LIQUIDATED;
-    slot.out_at_checkpoint = checkpoints_done;
-    slot.positions = [Position { size: 0, entry: 0 }; NUM_MARKETS];
-    slot.cash = 0;
+    league.players[index].liquidate(checkpoints_done);
     Ok(())
 }

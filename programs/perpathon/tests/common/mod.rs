@@ -434,6 +434,148 @@ impl TestEnv {
         self.send(&[ix], &[])
     }
 
+    /// Permissionless: the fee payer cranks the next checkpoint.
+    pub fn run_checkpoint(&mut self, league: Pubkey) -> TransactionMetadata {
+        self.try_run_checkpoint(league).unwrap_or_else(|e| {
+            panic!(
+                "run_checkpoint failed: {:?}\n{}",
+                e.err,
+                e.meta.pretty_logs()
+            )
+        })
+    }
+
+    pub fn try_run_checkpoint(
+        &mut self,
+        league: Pubkey,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let ix = self.run_checkpoint_ix(league);
+        self.send(&[ix], &[])
+    }
+
+    /// The bare `run_checkpoint` instruction, for tests that add a compute
+    /// budget instruction in front of it.
+    pub fn run_checkpoint_ix(&self, league: Pubkey) -> Instruction {
+        let [sol_price, btc_price, eth_price] = price_addresses();
+        Instruction::new_with_bytes(
+            perpathon::ID,
+            &perpathon::instruction::RunCheckpoint {}.data(),
+            perpathon::accounts::RunCheckpoint {
+                cranker: self.payer.pubkey(),
+                league,
+                sol_price,
+                btc_price,
+                eth_price,
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    /// `player` takes their payout (or refund) into their mUSDC ATA.
+    pub fn claim(&mut self, player: &Keypair, league: Pubkey) -> TransactionMetadata {
+        self.try_claim(player, league)
+            .unwrap_or_else(|e| panic!("claim failed: {:?}\n{}", e.err, e.meta.pretty_logs()))
+    }
+
+    pub fn try_claim(
+        &mut self,
+        player: &Keypair,
+        league: Pubkey,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        self.try_claim_with_token_accounts(
+            player,
+            league,
+            vault_of(&league),
+            musdc_ata(&player.pubkey()),
+        )
+    }
+
+    /// `try_claim` with explicit `vault` and `player_token` accounts, to test
+    /// that the program refuses the wrong ones.
+    pub fn try_claim_with_token_accounts(
+        &mut self,
+        player: &Keypair,
+        league: Pubkey,
+        vault: Pubkey,
+        player_token: Pubkey,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let ix = Instruction::new_with_bytes(
+            perpathon::ID,
+            &perpathon::instruction::Claim {}.data(),
+            perpathon::accounts::Claim {
+                player: player.pubkey(),
+                league,
+                mint: MUSDC,
+                vault,
+                player_token,
+                token_program: spl_token::ID,
+            }
+            .to_account_metas(None),
+        );
+        self.send(&[ix], &[player])
+    }
+
+    /// `creator` (any signer, to test the creator check) takes the creator
+    /// fee into their mUSDC ATA.
+    pub fn claim_creator_fee(&mut self, creator: &Keypair, league: Pubkey) -> TransactionMetadata {
+        self.try_claim_creator_fee(creator, league)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "claim_creator_fee failed: {:?}\n{}",
+                    e.err,
+                    e.meta.pretty_logs()
+                )
+            })
+    }
+
+    pub fn try_claim_creator_fee(
+        &mut self,
+        creator: &Keypair,
+        league: Pubkey,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        self.try_claim_creator_fee_with_token_accounts(
+            creator,
+            league,
+            vault_of(&league),
+            musdc_ata(&creator.pubkey()),
+        )
+    }
+
+    /// `try_claim_creator_fee` with explicit `vault` and `creator_token`
+    /// accounts, to test that the program refuses the wrong ones.
+    pub fn try_claim_creator_fee_with_token_accounts(
+        &mut self,
+        creator: &Keypair,
+        league: Pubkey,
+        vault: Pubkey,
+        creator_token: Pubkey,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        let ix = Instruction::new_with_bytes(
+            perpathon::ID,
+            &perpathon::instruction::ClaimCreatorFee {}.data(),
+            perpathon::accounts::ClaimCreatorFee {
+                creator: creator.pubkey(),
+                league,
+                mint: MUSDC,
+                vault,
+                creator_token,
+                token_program: spl_token::ID,
+            }
+            .to_account_metas(None),
+        );
+        self.send(&[ix], &[creator])
+    }
+
+    /// Creates `owner`'s (empty) mUSDC ATA; `owner` pays the rent. For wallets
+    /// that `new_funded_player` did not make, such as the league creator.
+    pub fn create_token_account(&mut self, owner: &Keypair) -> Pubkey {
+        let token = CreateAssociatedTokenAccount::new(&mut self.svm, owner, &MUSDC)
+            .send()
+            .unwrap();
+        self.svm.expire_blockhash();
+        token
+    }
+
     /// Decodes the zero-copy league account (discriminator + bytemuck).
     pub fn league(&self, league: Pubkey) -> League {
         let account = self
