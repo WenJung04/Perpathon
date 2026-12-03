@@ -21,7 +21,32 @@ if [ ! -f "$KEYPAIR" ] && [ -f "$BACKUP" ]; then
   cp "$BACKUP" "$KEYPAIR"
 fi
 
+# The program keypair must be the one for the program ID in `declare_id!`,
+# or a deploy would put the program at an address the code does not expect.
+# Checked before the build when the keypair exists, and after it in case
+# `anchor build` had to generate one.
+check_program_id() {
+  local declared actual
+  if ! command -v solana >/dev/null; then
+    echo "error: the solana CLI is needed to check the program keypair" >&2
+    exit 1
+  fi
+  declared="$(sed -n 's/^declare_id!("\([1-9A-HJ-NP-Za-km-z]*\)");$/\1/p' \
+    "$ROOT/programs/perpathon/src/lib.rs")"
+  actual="$(solana address -k "$KEYPAIR")"
+  if [ -z "$declared" ] || [ "$declared" != "$actual" ]; then
+    echo "error: $KEYPAIR is the keypair of $actual," >&2
+    echo "but programs/perpathon/src/lib.rs declares '${declared}'." >&2
+    echo "Restore .keys/perpathon-program-keypair.json into it, or fix declare_id!." >&2
+    exit 1
+  fi
+}
+
+if [ -f "$KEYPAIR" ]; then
+  check_program_id
+fi
 anchor build "$@"
+check_program_id
 
 mkdir -p target/deploy target/idl target/types
 cp "$CARGO_TARGET_DIR/deploy/perpathon.so" target/deploy/perpathon.so

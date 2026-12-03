@@ -89,8 +89,9 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
   - The pm-AMM interface is generated with `declare_program!(pm_amm)` from `idls/pm_amm.json`.
 - **Prices:**
   - **Primary:** run Pyth's open-source price pusher (a Hermes API key from Pyth is needed) to keep the SOL, BTC and ETH feed accounts on devnet fresh every 5–10 s. The program reads them with `get_price_no_older_than(clock, 60, feed_id)`.
-  - **Fallback A:** post a signed update inside each transaction with `@pythnetwork/pyth-solana-receiver`.
-  - **Fallback B:** a price account written by our keeper, documented as a hackathon shortcut.
+  - The program accepts only those feed accounts: the Pyth push oracle's shard-0 PDAs (`[shard_id_le, feed_id]` of `pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT`), pinned by address, so a caller cannot choose which update marks a trade, a liquidation or a checkpoint.
+  - **Fallback A:** post a signed update inside each transaction with `@pythnetwork/pyth-solana-receiver`. With pinned accounts, this means pushing the update to those feed accounts (anyone can) in the same transaction.
+  - **Fallback B:** a price account written by our keeper, documented as a hackathon shortcut. This would need the pinned addresses changed in the program.
 - **Trading cut-off:** trades are rejected once `now ≥` the next checkpoint time, until the checkpoint has run.
 
 **Keeper** (TypeScript, Node, `@anchor-lang/core` + `@solana/web3.js`)
