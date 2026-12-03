@@ -4,6 +4,7 @@ use pyth_solana_receiver_sdk::price_update::PriceUpdateV2;
 use crate::{
     constants::{BTC_PRICE_FEED, ETH_PRICE_FEED, SOL_PRICE_FEED},
     errors::PerpathonError,
+    events::LiquidationEvent,
     math::{equity, is_liquidatable, notional},
     price::read_marks,
     state::{League, ALIVE, LIVE},
@@ -50,5 +51,12 @@ pub fn handle_liquidate(ctx: Context<Liquidate>, slot: u8) -> Result<()> {
 
     let checkpoints_done = league.checkpoints_done;
     league.players[index].liquidate(checkpoints_done);
+
+    emit!(LiquidationEvent {
+        league: ctx.accounts.league.key(),
+        player: player.owner,
+        slot,
+        equity: current_equity,
+    });
     Ok(())
 }

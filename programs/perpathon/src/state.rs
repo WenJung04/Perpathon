@@ -42,7 +42,9 @@ pub struct PlayerSlot {
     /// Free chips, e6.
     pub cash: i64,
     pub positions: [Position; NUM_MARKETS],
-    /// Equity at the end of the league, e6 (set when SURVIVOR).
+    /// Equity when the player left the league, e6: at the checkpoint marks
+    /// when CUT (for display) or at the final marks when SURVIVOR (their share
+    /// of the pot). 0 when LIQUIDATED or still ALIVE.
     pub final_equity: i64,
     /// Notional traded in the current stage, e6. The player is active at the
     /// checkpoint once it reaches `ACTIVE_STAGE_NOTIONAL_E6`.
@@ -65,6 +67,28 @@ impl PlayerSlot {
         self.out_at_checkpoint = checkpoints_done;
         self.positions = [Position { size: 0, entry: 0 }; NUM_MARKETS];
         self.cash = 0;
+    }
+
+    /// Cut at a checkpoint: the player is out with `equity` (their equity at
+    /// the checkpoint marks) as chips and final equity, positions closed.
+    /// Only survivors are paid, so this is for display.
+    pub fn cut(&mut self, checkpoints_done: u8, equity: i64) {
+        self.close_out(equity);
+        self.status = CUT;
+        self.out_at_checkpoint = checkpoints_done;
+    }
+
+    /// Alive when the league finishes: positions closed at the final marks,
+    /// `equity` is the final equity the pot is shared by.
+    pub fn survive(&mut self, equity: i64) {
+        self.close_out(equity);
+        self.status = SURVIVOR;
+    }
+
+    fn close_out(&mut self, equity: i64) {
+        self.final_equity = equity;
+        self.cash = equity;
+        self.positions = [Position { size: 0, entry: 0 }; NUM_MARKETS];
     }
 }
 
@@ -107,6 +131,9 @@ pub struct League {
     pub auth_bump: u8,
     pub creator_fee_claimed: u8,
     pub _pad: [u8; 1],
+    /// Zeroed space for fields added later, so leagues already on chain keep
+    /// a valid layout.
+    pub _reserved: [u8; 256],
     pub players: [PlayerSlot; MAX_PLAYERS],
 }
 
@@ -181,8 +208,10 @@ mod tests {
     #[test]
     fn layout_sizes_are_pinned() {
         assert_eq!(size_of::<PlayerSlot>(), 144);
-        assert_eq!(size_of::<League>(), 7064);
-        assert_eq!(League::SPACE, 8 + 7064);
+        // 152 bytes of fields, 256 reserved, 48 slots.
+        assert_eq!(size_of::<League>(), 152 + 256 + 48 * 144);
+        assert_eq!(size_of::<League>(), 7320);
+        assert_eq!(League::SPACE, 8 + 7320);
     }
 
     #[test]

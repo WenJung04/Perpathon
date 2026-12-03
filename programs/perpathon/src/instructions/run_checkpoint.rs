@@ -3,13 +3,13 @@ use pyth_solana_receiver_sdk::price_update::PriceUpdateV2;
 
 use crate::{
     constants::{
-        ACTIVE_STAGE_NOTIONAL_E6, BTC_PRICE_FEED, ETH_PRICE_FEED, MAX_PLAYERS, NUM_MARKETS,
-        SOL_PRICE_FEED,
+        ACTIVE_STAGE_NOTIONAL_E6, BTC_PRICE_FEED, ETH_PRICE_FEED, MAX_PLAYERS, SOL_PRICE_FEED,
     },
     errors::PerpathonError,
-    math::{equity, is_liquidatable, notional, select_cuts, Position, RankEntry},
+    events::CheckpointEvent,
+    math::{equity, is_liquidatable, notional, select_cuts, RankEntry},
     price::read_marks,
-    state::{League, ALIVE, CUT, FINISHED, LIVE, SURVIVOR},
+    state::{League, ALIVE, FINISHED, LIVE},
 };
 
 /// Permissionless: anyone can close a stage once its time is up. The last
@@ -34,11 +34,14 @@ pub struct RunCheckpoint<'info> {
 /// 1. alive players below maintenance margin are liquidated;
 /// 2. the rest are ranked and `select_cuts` picks who is cut (the idle and
 ///    the bottom of the active; active means at least
-///    `ACTIVE_STAGE_NOTIONAL_E6` traded in the stage);
+///    `ACTIVE_STAGE_NOTIONAL_E6` traded in the stage). A cut player leaves
+///    with their equity at these marks as chips and final equity;
 /// 3. the stage counter advances, the survivors' `stage_notional` resets and
 ///    the next stage starts now (`stage_start_ts`);
 /// 4. after the last checkpoint every player still alive is a survivor
 ///    holding their final equity, and the league is FINISHED.
+///
+/// Emits a `CheckpointEvent`.
 pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
     let clock = Clock::get()?;
     let mut league = ctx.accounts.league.load_mut()?;
@@ -59,8 +62,9 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
     let cut_bps = league.cut_bps;
     let joined = usize::from(league.player_count);
 
-    // Equity and notional are computed once per alive player; the survivors'
-    // equities double as the ranking input and the final equities.
+    // Equity and notional are computed once per alive player; the equities
+    // of the ranked players double as the ranking input and the equity they
+    // leave with (cut) or finish with (survivors).
     let mut standing = [RankEntry {
         slot: 0,
         equity: 0,
@@ -68,17 +72,20 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
         join_index: 0,
     }; MAX_PLAYERS];
     let mut ranked = 0;
+    let mut liquidated = Vec::new();
     for (index, slot) in league.players.iter_mut().take(joined).enumerate() {
         if slot.status != ALIVE {
             continue;
         }
+        let slot_index = u8::try_from(index).map_err(|_| PerpathonError::MathOverflow)?;
         let current_equity = equity(slot.cash, &slot.positions, &marks)?;
         let current_notional = notional(&slot.positions, &marks)?;
         if is_liquidatable(current_equity, current_notional, maint_bps) {
             slot.liquidate(checkpoint);
+            liquidated.push(slot_index);
         } else {
             standing[ranked] = RankEntry {
-                slot: u8::try_from(index).map_err(|_| PerpathonError::MathOverflow)?,
+                slot: slot_index,
                 equity: current_equity,
                 active: slot.stage_notional >= ACTIVE_STAGE_NOTIONAL_E6,
                 join_index: slot.join_index,
@@ -88,13 +95,12 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
     }
     let standing = &standing[..ranked];
 
-    for cut in select_cuts(standing, cut_bps) {
-        let slot = league
-            .players
-            .get_mut(usize::from(cut))
-            .ok_or(PerpathonError::NotAlive)?;
-        slot.status = CUT;
-        slot.out_at_checkpoint = checkpoint;
+    let cuts = select_cuts(standing, cut_bps);
+    let mut is_cut = [false; MAX_PLAYERS];
+    for cut in &cuts {
+        *is_cut
+            .get_mut(usize::from(*cut))
+            .ok_or(PerpathonError::NotAlive)? = true;
     }
 
     let checkpoints_done = checkpoint
@@ -103,12 +109,14 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
     let finished = checkpoints_done == league.num_checkpoints;
     let mut total_final_equity: u64 = 0;
     for entry in standing {
+        let index = usize::from(entry.slot);
         let slot = league
             .players
-            .get_mut(usize::from(entry.slot))
+            .get_mut(index)
             .ok_or(PerpathonError::NotAlive)?;
-        if slot.status != ALIVE {
-            continue; // cut just now
+        if is_cut[index] {
+            slot.cut(checkpoint, entry.equity);
+            continue;
         }
         slot.stage_notional = 0;
         if finished {
@@ -118,11 +126,7 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
             total_final_equity = total_final_equity
                 .checked_add(final_equity)
                 .ok_or(PerpathonError::MathOverflow)?;
-            // The positions are closed at the final marks.
-            slot.final_equity = entry.equity;
-            slot.cash = entry.equity;
-            slot.positions = [Position { size: 0, entry: 0 }; NUM_MARKETS];
-            slot.status = SURVIVOR;
+            slot.survive(entry.equity);
         }
     }
 
@@ -136,5 +140,14 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
         // remove a trading window (and so cannot idle-cut everyone).
         league.stage_start_ts = clock.unix_timestamp;
     }
+
+    emit!(CheckpointEvent {
+        league: ctx.accounts.league.key(),
+        index: checkpoint,
+        marks,
+        cut: cuts,
+        liquidated,
+        finished,
+    });
     Ok(())
 }

@@ -9,6 +9,7 @@ use {
     perpathon::{
         constants::{MARKET_BTC, MARKET_ETH, MARKET_SOL},
         errors::PerpathonError,
+        events::{LiquidationEvent, TradeEvent},
         state::{PlayerSlot, ALIVE, LIQUIDATED},
     },
     pyth_solana_receiver_sdk::price_update::VerificationLevel,
@@ -58,15 +59,31 @@ fn long_sol_then_close_in_profit() {
     let (mut env, league, alice, _bob) = live_league();
 
     set_sol_now(&mut env, 100_000_000);
-    env.trade(&alice, league, MARKET_SOL, 2_000_000);
+    let opened = env.trade(&alice, league, MARKET_SOL, 2_000_000);
     let open = slot_of(&env, league, 0);
     assert_eq!(open.positions[0].size, 2_000_000);
     assert_eq!(open.positions[0].entry, 100_000_000);
     // Opening realises nothing; only the fee on 200 chips of notional is paid.
     assert_eq!(open.cash, START_CHIPS - 100_000);
+    let fill = |size_delta, price, fee| TradeEvent {
+        league,
+        player: alice.pubkey(),
+        market: MARKET_SOL,
+        size_delta,
+        price,
+        fee,
+    };
+    assert_eq!(
+        emitted::<TradeEvent>(&opened),
+        [fill(2_000_000, 100_000_000, 100_000)]
+    );
 
     set_sol_now(&mut env, 110_000_000);
-    env.trade(&alice, league, MARKET_SOL, -2_000_000);
+    let closed = env.trade(&alice, league, MARKET_SOL, -2_000_000);
+    assert_eq!(
+        emitted::<TradeEvent>(&closed),
+        [fill(-2_000_000, 110_000_000, 110_000)]
+    );
 
     // +20 chips of PnL, minus the fees on 200 and 220 chips of notional.
     let state = env.league(league);
@@ -341,7 +358,16 @@ fn liquidate_underwater_player() {
 
     // SOL at 95.5: equity 1_355 chips < 5% of 181_450 chips of notional.
     set_sol_now(&mut env, 95_500_000);
-    env.liquidate(league, 0);
+    let liquidated = env.liquidate(league, 0);
+    assert_eq!(
+        emitted::<LiquidationEvent>(&liquidated),
+        [LiquidationEvent {
+            league,
+            player: alice.pubkey(),
+            slot: 0,
+            equity: 1_355_000_000,
+        }]
+    );
 
     let state = env.league(league);
     let slot = state.players[0];

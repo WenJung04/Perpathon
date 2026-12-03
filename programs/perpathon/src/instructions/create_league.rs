@@ -9,8 +9,9 @@ use anchor_spl::{
 
 use crate::{
     constants::{
-        LEAGUE_SEED, MARKET_AUTH_SEED, MAX_CHECKPOINTS, MAX_CREATOR_FEE_BPS, MAX_CUT_BPS,
-        MAX_LEVERAGE, MAX_MAINT_TIMES_LEVERAGE, MIN_CHECKPOINT_INTERVAL_SECS,
+        LEAGUE_SEED, MARKET_AUTH_SEED, MAX_CHECKPOINTS, MAX_CHECKPOINT_INTERVAL_SECS,
+        MAX_CREATOR_FEE_BPS, MAX_CUT_BPS, MAX_LEVERAGE, MAX_MAINT_TIMES_LEVERAGE,
+        MAX_START_DELAY_SECS, MIN_CHECKPOINT_INTERVAL_SECS,
     },
     errors::PerpathonError,
     state::{League, REGISTRATION},
@@ -42,7 +43,9 @@ impl CreateLeagueParams {
             .checked_mul(u32::from(self.max_leverage))
             .is_some_and(|product| product <= MAX_MAINT_TIMES_LEVERAGE);
         let valid = self.start_ts > now
-            && self.checkpoint_interval >= MIN_CHECKPOINT_INTERVAL_SECS
+            && self.start_ts <= now.saturating_add(MAX_START_DELAY_SECS)
+            && (MIN_CHECKPOINT_INTERVAL_SECS..=MAX_CHECKPOINT_INTERVAL_SECS)
+                .contains(&self.checkpoint_interval)
             && (1..=MAX_CHECKPOINTS).contains(&self.num_checkpoints)
             && (1..=MAX_CUT_BPS).contains(&self.cut_bps)
             && (1..=MAX_LEVERAGE).contains(&self.max_leverage)
@@ -127,6 +130,7 @@ mod tests {
 
     const NOW: i64 = 1_000;
     const RENT_FLOOR: u64 = 890_880;
+    const DAY: i64 = 86_400;
 
     type Mutation = fn(&mut CreateLeagueParams);
 
@@ -154,6 +158,8 @@ mod tests {
     fn defaults_and_limits_are_valid() {
         assert!(valid().validate(NOW, RENT_FLOOR).is_ok());
         let limits = CreateLeagueParams {
+            start_ts: NOW + 30 * DAY,
+            checkpoint_interval: 7 * DAY,
             num_checkpoints: 10,
             cut_bps: 5_000,
             max_leverage: 50,
@@ -169,7 +175,13 @@ mod tests {
     fn each_rule_rejects_just_past_its_limit() {
         let cases: &[(&str, Mutation)] = &[
             ("start_ts not in the future", |p| p.start_ts = NOW),
+            ("start_ts more than 30 days out", |p| {
+                p.start_ts = NOW + 30 * DAY + 1
+            }),
             ("interval below 60 s", |p| p.checkpoint_interval = 59),
+            ("interval above 7 days", |p| {
+                p.checkpoint_interval = 7 * DAY + 1
+            }),
             ("zero checkpoints", |p| p.num_checkpoints = 0),
             ("more than 10 checkpoints", |p| p.num_checkpoints = 11),
             ("zero cut", |p| p.cut_bps = 0),

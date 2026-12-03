@@ -34,8 +34,11 @@ pub const BPS_DENOM: i64 = 10_000;
 /// e6 fixed-point scale (1.0 = 1_000_000).
 pub const PRICE_DECIMALS_E6: i64 = 1_000_000;
 
-/// Limits on `create_league` parameters.
+/// Limits on `create_league` parameters. Registration lasts at most 30 days
+/// and a stage between a minute and 7 days.
+pub const MAX_START_DELAY_SECS: i64 = 30 * 24 * 60 * 60;
 pub const MIN_CHECKPOINT_INTERVAL_SECS: i64 = 60;
+pub const MAX_CHECKPOINT_INTERVAL_SECS: i64 = 7 * 24 * 60 * 60;
 pub const MAX_CHECKPOINTS: u8 = 10;
 pub const MAX_CUT_BPS: u16 = 5_000;
 pub const MAX_LEVERAGE: u16 = 50;

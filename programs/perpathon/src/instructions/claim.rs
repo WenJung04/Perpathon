@@ -3,6 +3,7 @@ use anchor_spl::token::{Mint, Token, TokenAccount};
 
 use crate::{
     errors::PerpathonError,
+    events::ClaimEvent,
     math::{distributable, equal_share, payout},
     state::{League, CANCELLED, FINISHED, SURVIVOR},
     vault::pay_from_vault,
@@ -33,7 +34,8 @@ pub struct Claim<'info> {
 ///
 /// Across all players the amounts add up to at most the distributable pot:
 /// survivors get floored pro-rata shares of it, and with no survivors every
-/// joined player gets a floored equal share, so nothing is stranded.
+/// joined player gets a floored equal share. The flooring leaves rounding
+/// dust (under one base unit per claimant) in the vault, where it stays.
 fn amount_owed(league: &League, index: usize) -> Result<u64> {
     let slot = &league.players[index];
     require!(slot.claimed == 0, PerpathonError::AlreadyClaimed);
@@ -79,7 +81,14 @@ pub fn handle_claim(ctx: Context<Claim>) -> Result<()> {
         &ctx.accounts.vault,
         &ctx.accounts.player_token,
         amount,
-    )
+    )?;
+
+    emit!(ClaimEvent {
+        league: ctx.accounts.league.key(),
+        player: ctx.accounts.player.key(),
+        amount,
+    });
+    Ok(())
 }
 
 #[cfg(test)]

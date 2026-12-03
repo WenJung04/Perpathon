@@ -13,6 +13,7 @@ use {
     perpathon::{
         constants::{ACTIVE_STAGE_NOTIONAL_E6, MARKET_BTC, MARKET_ETH, MARKET_SOL},
         errors::PerpathonError,
+        events::{CheckpointEvent, ClaimEvent},
         state::{ALIVE, CANCELLED, CUT, FINISHED, LIQUIDATED, LIVE, SURVIVOR},
     },
     solana_keypair::Keypair,
@@ -20,6 +21,11 @@ use {
 };
 
 const BUY_IN: u64 = 10_000_000;
+/// Every player's starting chips, e6.
+const START_CHIPS: i64 = 10_000_000_000;
+/// `DEFAULT_PRICES_USD` of BTC and ETH, e6.
+const BTC_E6: i64 = 100_000_000_000;
+const ETH_E6: i64 = 4_000_000_000;
 /// mUSDC each test player starts with.
 const FUNDS: u64 = 100_000_000;
 const ONE_HOUR: i64 = 3_600;
@@ -131,11 +137,13 @@ fn checkpoint_not_due_then_due() {
     assert_eq!(state.next_checkpoint_ts(), start_ts + 2 * STAGE_SECS);
 
     // Nobody traded, so only the best equity survives; all tied, so the
-    // earliest joiner does.
+    // earliest joiner does. The others leave flat with their 10,000 chips.
     assert_eq!(state.players[0].status, ALIVE);
     for slot in &state.players[1..4] {
         assert_eq!(slot.status, CUT);
         assert_eq!(slot.out_at_checkpoint, 0);
+        assert_eq!(slot.final_equity, START_CHIPS);
+        assert_eq!(slot.cash, START_CHIPS);
     }
 
     // The next stage has just begun: its checkpoint is not due.
@@ -191,7 +199,18 @@ fn late_crank_gives_next_stage_full_interval() {
     env.warp_to(late_crank + STAGE_SECS);
     env.set_default_prices();
     set_sol_now(&mut env, 107_000_000);
-    env.run_checkpoint(league);
+    let done = env.run_checkpoint(league);
+    assert_eq!(
+        emitted::<CheckpointEvent>(&done),
+        [CheckpointEvent {
+            league,
+            index: 1,
+            marks: [107_000_000, BTC_E6, ETH_E6],
+            cut: vec![2],
+            liquidated: vec![],
+            finished: true,
+        }]
+    );
 
     // Nobody who traded was idle-cut: only the weakest of the three active
     // players (p2) is out, and the other two share the pot.
@@ -370,7 +389,18 @@ fn checkpoint_liquidates_underwater_players_before_ranking() {
     env.trade(&players[2], league, MARKET_SOL, 100 * ONE_SOL);
     env.trade(&players[3], league, MARKET_SOL, 200 * ONE_SOL);
     advance_to_checkpoint(&mut env, league, SOL_CRASH_E6);
-    env.run_checkpoint(league);
+    let done = env.run_checkpoint(league);
+    assert_eq!(
+        emitted::<CheckpointEvent>(&done),
+        [CheckpointEvent {
+            league,
+            index: 0,
+            marks: [SOL_CRASH_E6, BTC_E6, ETH_E6],
+            cut: vec![3],
+            liquidated: vec![0],
+            finished: false,
+        }]
+    );
 
     let state = env.league(league);
     // p0 is liquidated, not ranked: the one cut (ceil(3 * 25%)) is the
@@ -403,6 +433,17 @@ fn full_league_finishes_and_pays() {
     assert_eq!(state.players[2].status, CUT);
     assert_eq!(state.players[2].out_at_checkpoint, 1);
 
+    // Cut players leave with their equity at their checkpoint's marks, as
+    // chips, positions closed:
+    // p3: 9_990_000_000 cash + 200 SOL short from 100 to 110: - 2_000_000_000.
+    // p2: 9_989_500_000 cash + 200 SOL short from 105 to 107: - 400_000_000.
+    assert_eq!(state.players[3].final_equity, 7_990_000_000);
+    assert_eq!(state.players[2].final_equity, 9_589_500_000);
+    for slot in &state.players[2..4] {
+        assert_eq!(slot.cash, slot.final_equity);
+        assert!(slot.positions.iter().all(|p| p.size == 0 && p.entry == 0));
+    }
+
     // Survivors: positions closed at the final marks, chips = final equity.
     // p0: 9_984_500_000 cash (fees 10 + 5.5 chips) + 300 SOL long from
     //     103.333333 to 107: + 1_100_000_100.
@@ -425,7 +466,15 @@ fn full_league_finishes_and_pays() {
     let mut paid = 0;
     for (index, player) in players.iter().enumerate().take(2) {
         let want = expected_payout(state.players[index].final_equity, total);
-        env.claim(player, league);
+        let claimed = env.claim(player, league);
+        assert_eq!(
+            emitted::<ClaimEvent>(&claimed),
+            [ClaimEvent {
+                league,
+                player: player.pubkey(),
+                amount: want,
+            }]
+        );
         let balance = env.token_balance(musdc_ata(&player.pubkey()));
         assert_eq!(balance, FUNDS - BUY_IN + want, "survivor {index} payout");
         paid += want;
@@ -574,7 +623,15 @@ fn cancelled_league_refunds() {
     assert_eq!(env.token_balance(token), FUNDS - BUY_IN);
     assert_eq!(env.token_balance(vault), BUY_IN);
 
-    env.claim(&solo, league);
+    let claimed = env.claim(&solo, league);
+    assert_eq!(
+        emitted::<ClaimEvent>(&claimed),
+        [ClaimEvent {
+            league,
+            player: solo.pubkey(),
+            amount: BUY_IN,
+        }]
+    );
     assert_eq!(env.token_balance(token), FUNDS);
     assert_eq!(env.token_balance(vault), 0);
     assert_eq!(env.league(league).players[0].claimed, 1);
@@ -633,6 +690,53 @@ fn no_survivors_splits_equally() {
         env.try_claim(&players[0], league),
         PerpathonError::AlreadyClaimed,
     );
+}
+
+/// Cut players leave with a final equity on record, but the pot is shared by
+/// final equity among survivors only. With no survivor every joined player,
+/// cut ones included, still gets an equal share.
+#[test]
+fn cut_then_no_survivors_still_splits_equally() {
+    let (mut env, league, players) = live_league(4, 2);
+
+    // Stage 1: nobody trades. All tied, so p0 (the earliest) stays and p1,
+    // p2 and p3 are cut, each with their 10,000 chips on record.
+    advance_to_checkpoint(&mut env, league, 100_000_000);
+    env.run_checkpoint(league);
+    let state = env.league(league);
+    assert!(state.players[1..4]
+        .iter()
+        .all(|p| p.status == CUT && p.final_equity == START_CHIPS));
+
+    // Stage 2: p0 goes 19x long and SOL crashes: the last checkpoint
+    // liquidates the only player left.
+    env.trade(&players[0], league, MARKET_SOL, NINETEEN_X_SOL);
+    advance_to_checkpoint(&mut env, league, SOL_CRASH_E6);
+    let done = env.run_checkpoint(league);
+    assert_eq!(
+        emitted::<CheckpointEvent>(&done),
+        [CheckpointEvent {
+            league,
+            index: 1,
+            marks: [SOL_CRASH_E6, BTC_E6, ETH_E6],
+            cut: vec![],
+            liquidated: vec![0],
+            finished: true,
+        }]
+    );
+    let state = env.league(league);
+    assert_eq!(state.status, FINISHED);
+    assert_eq!(state.players[0].status, LIQUIDATED);
+    assert_eq!(state.total_final_equity, 0);
+
+    // Equal shares of the distributable 38_000_000, for all four.
+    for player in &players {
+        env.claim(player, league);
+        assert_eq!(
+            env.token_balance(musdc_ata(&player.pubkey())),
+            FUNDS - BUY_IN + 9_500_000
+        );
+    }
 }
 
 #[test]

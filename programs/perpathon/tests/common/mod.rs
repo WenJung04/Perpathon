@@ -16,7 +16,8 @@ use {
             program_pack::Pack,
             system_program,
         },
-        AccountDeserialize, AccountSerialize, Discriminator, InstructionData, ToAccountMetas,
+        AccountDeserialize, AccountSerialize, AnchorDeserialize, Discriminator, InstructionData,
+        ToAccountMetas,
     },
     anchor_spl::associated_token::{self, get_associated_token_address},
     litesvm::{
@@ -1092,6 +1093,41 @@ pub fn price_update(
         },
         posted_slot,
     }
+}
+
+/// The `E` events a transaction emitted, in order. `emit!` logs each one as
+/// `Program data: <base64>` of its discriminator and Borsh data.
+pub fn emitted<E: AnchorDeserialize + Discriminator>(meta: &TransactionMetadata) -> Vec<E> {
+    meta.logs
+        .iter()
+        .filter_map(|line| line.strip_prefix("Program data: "))
+        .map(decode_base64)
+        .filter_map(|data| {
+            data.strip_prefix(E::DISCRIMINATOR)
+                .map(|mut body| E::deserialize(&mut body).expect("event data decodes"))
+        })
+        .collect()
+}
+
+/// Standard base64 (padding optional), as in `Program data:` logs.
+fn decode_base64(text: &str) -> Vec<u8> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let (mut buffer, mut bits) = (0u32, 0u32);
+    for byte in text.bytes().filter(|byte| *byte != b'=') {
+        let digit = ALPHABET
+            .iter()
+            .position(|c| *c == byte)
+            .expect("a base64 digit");
+        buffer = (buffer << 6) | u32::try_from(digit).unwrap();
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from(buffer >> bits).unwrap());
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    out
 }
 
 /// Asserts the transaction failed with exactly this perpathon error, so a test

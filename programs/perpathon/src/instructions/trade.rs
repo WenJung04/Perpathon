@@ -6,6 +6,7 @@ use crate::{
         BTC_PRICE_FEED, ETH_PRICE_FEED, MIN_TRADE_NOTIONAL_E6, NUM_MARKETS, SOL_PRICE_FEED,
     },
     errors::PerpathonError,
+    events::TradeEvent,
     math::{apply_fill, equity, fill_notional, is_liquidatable, margin_ok, notional, taker_fee},
     price::read_marks,
     state::{League, ALIVE, LIVE},
@@ -69,10 +70,11 @@ pub fn handle_trade(ctx: Context<Trade>, market_index: u8, size_delta: i64) -> R
         traded >= MIN_TRADE_NOTIONAL_E6,
         PerpathonError::TradeTooSmall
     );
+    let fee = taker_fee(traded);
     let cash = player
         .cash
         .checked_add(realized)
-        .and_then(|cash| cash.checked_sub(taker_fee(traded)))
+        .and_then(|cash| cash.checked_sub(fee))
         .ok_or(PerpathonError::MathOverflow)?;
     let mut positions = player.positions;
     positions[market] = position;
@@ -108,5 +110,14 @@ pub fn handle_trade(ctx: Context<Trade>, market_index: u8, size_delta: i64) -> R
     slot.stage_notional = stage_notional;
     league.trade_count = trade_count;
     league.volume_notional = volume_notional;
+
+    emit!(TradeEvent {
+        league: ctx.accounts.league.key(),
+        player: ctx.accounts.player.key(),
+        market: market_index,
+        size_delta,
+        price: mark,
+        fee,
+    });
     Ok(())
 }
