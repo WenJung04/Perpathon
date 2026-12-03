@@ -1,0 +1,45 @@
+use anchor_lang::prelude::*;
+
+#[error_code]
+pub enum PerpathonError {
+    #[msg("Oracle price is older than the maximum allowed age")]
+    StalePrice,
+    #[msg("Price account does not match the expected feed")]
+    WrongPriceFeed,
+    #[msg("Wallet has already joined this league")]
+    AlreadyJoined,
+    #[msg("League is full")]
+    LeagueFull,
+    #[msg("Registration is closed")]
+    RegistrationClosed,
+    #[msg("League is not live")]
+    NotLive,
+    #[msg("The current stage is closed for trading")]
+    StageClosed,
+    #[msg("Checkpoint is not due yet")]
+    CheckpointNotDue,
+    #[msg("Player is not alive")]
+    NotAlive,
+    #[msg("Player is not liquidatable")]
+    NotLiquidatable,
+    #[msg("Trade exceeds the maximum leverage")]
+    MarginExceeded,
+    #[msg("Trade size must be non-zero")]
+    ZeroSize,
+    #[msg("Payout already claimed")]
+    AlreadyClaimed,
+    #[msg("Nothing to claim")]
+    NothingToClaim,
+    #[msg("Invalid league parameters")]
+    InvalidParams,
+    #[msg("League is not finished")]
+    NotFinished,
+    #[msg("Player is not featured")]
+    NotFeatured,
+    #[msg("Spectator market already exists")]
+    MarketExists,
+    #[msg("Arithmetic overflow")]
+    MathOverflow,
+    #[msg("Unauthorized")]
+    Unauthorized,
+}
