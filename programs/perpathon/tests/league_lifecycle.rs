@@ -71,7 +71,8 @@ fn create_league_records_params_and_funds_market_authority() {
     assert_eq!(state.status, REGISTRATION);
     assert_eq!(state.pot, 0);
     assert_eq!(state.checkpoints_done, 0);
-    assert_eq!(state.next_checkpoint_ts(), params.start_ts + 600);
+    // No stage yet; the end is the nominal one until the league starts.
+    assert_eq!(state.stage_start_ts, 0);
     assert_eq!(state.end_ts(), params.start_ts + 4 * 600);
     let (_, league_bump) = Pubkey::find_program_address(
         &[
@@ -142,6 +143,8 @@ fn start_with_one_player_cancels() {
 
     env.start_league(league);
     assert_eq!(env.league(league).status, CANCELLED);
+    // A league that never started has no stage.
+    assert_eq!(env.league(league).stage_start_ts, 0);
 }
 
 #[test]
@@ -152,9 +155,17 @@ fn start_with_two_goes_live() {
     env.join(&alice, league);
     env.join(&bob, league);
     env.warp_to(start_ts);
+    // 4 stages of 600 s, nominally.
+    assert_eq!(env.league(league).end_ts(), start_ts + 4 * 600);
 
     env.start_league(league);
-    assert_eq!(env.league(league).status, LIVE);
+    let state = env.league(league);
+    assert_eq!(state.status, LIVE);
+    // The first stage begins when the league starts; started on time, the
+    // projected end is the nominal one.
+    assert_eq!(state.stage_start_ts, start_ts);
+    assert_eq!(state.next_checkpoint_ts(), start_ts + 600);
+    assert_eq!(state.end_ts(), start_ts + 4 * 600);
 }
 
 #[test]

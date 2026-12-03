@@ -22,10 +22,13 @@ pub fn handle_start_league(ctx: Context<StartLeague>) -> Result<()> {
     );
     require!(now >= league.start_ts, PerpathonError::TooEarly);
 
-    league.status = if league.player_count >= MIN_PLAYERS {
-        LIVE
+    if league.player_count >= MIN_PLAYERS {
+        // The first stage runs a full interval from the moment the league
+        // really starts, however late that is.
+        league.status = LIVE;
+        league.stage_start_ts = now;
     } else {
-        CANCELLED
-    };
+        league.status = CANCELLED;
+    }
     Ok(())
 }

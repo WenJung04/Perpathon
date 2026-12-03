@@ -27,7 +27,8 @@ pub struct RunCheckpoint<'info> {
 /// 1. alive players below maintenance margin are liquidated;
 /// 2. the rest are ranked and `select_cuts` picks who is cut (the idle and
 ///    the bottom of the active);
-/// 3. the stage counter advances and `traded_this_stage` resets;
+/// 3. the stage counter advances, `traded_this_stage` resets and the next
+///    stage starts now (`stage_start_ts`);
 /// 4. after the last checkpoint every player still alive is a survivor
 ///    holding their final equity, and the league is FINISHED.
 pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
@@ -121,6 +122,11 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
     if finished {
         league.total_final_equity = total_final_equity;
         league.status = FINISHED;
+    } else {
+        // The next stage runs a full interval from now, however late this
+        // crank is: a late keeper delays the league, it does not shorten or
+        // remove a trading window (and so cannot idle-cut everyone).
+        league.stage_start_ts = clock.unix_timestamp;
     }
     Ok(())
 }

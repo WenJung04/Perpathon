@@ -125,6 +125,8 @@ fn checkpoint_not_due_then_due() {
     let state = env.league(league);
     assert_eq!(state.checkpoints_done, 1);
     assert_eq!(state.status, LIVE);
+    // The next stage began with this crank.
+    assert_eq!(state.stage_start_ts, start_ts + STAGE_SECS);
     assert_eq!(state.next_checkpoint_ts(), start_ts + 2 * STAGE_SECS);
 
     // Nobody traded, so only the best equity survives; all tied, so the
@@ -140,6 +142,112 @@ fn checkpoint_not_due_then_due() {
         env.try_run_checkpoint(league),
         PerpathonError::CheckpointNotDue,
     );
+}
+
+#[test]
+fn late_crank_gives_next_stage_full_interval() {
+    let (mut env, league, players) = live_league(4, 2);
+    let start_ts = env.league(league).start_ts;
+    assert_eq!(env.league(league).stage_start_ts, start_ts);
+
+    // Stage 1: everyone trades, ordered by direction and size (as in
+    // `finished_league`), so the bottom quarter is p3.
+    set_sol_now(&mut env, 100_000_000);
+    env.trade(&players[0], league, MARKET_SOL, 10 * ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, 5 * ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, -5 * ONE_SOL);
+    env.trade(&players[3], league, MARKET_SOL, -10 * ONE_SOL);
+
+    // The keeper is 900 s late, more than a whole interval.
+    let late_crank = start_ts + STAGE_SECS + 900;
+    env.warp_to(late_crank);
+    env.set_default_prices();
+    set_sol_now(&mut env, 110_000_000);
+    env.run_checkpoint(league);
+
+    let state = env.league(league);
+    assert_eq!(state.checkpoints_done, 1);
+    assert_eq!(state.players[3].status, CUT);
+    assert_eq!(state.stage_start_ts, late_crank);
+    assert_eq!(state.next_checkpoint_ts(), late_crank + STAGE_SECS);
+    // One stage is left, a full interval long.
+    assert_eq!(state.end_ts(), late_crank + STAGE_SECS);
+
+    // The new stage is not due early (the old schedule's second checkpoint
+    // fell in the past) ...
+    env.warp_to(late_crank + STAGE_SECS - 1);
+    env.set_default_prices();
+    set_sol_now(&mut env, 110_000_000);
+    assert_anchor_err(
+        env.try_run_checkpoint(league),
+        PerpathonError::CheckpointNotDue,
+    );
+    // ... and trading is open for its whole length.
+    env.trade(&players[0], league, MARKET_SOL, ONE_SOL);
+    env.trade(&players[1], league, MARKET_SOL, ONE_SOL);
+    env.trade(&players[2], league, MARKET_SOL, -ONE_SOL);
+
+    env.warp_to(late_crank + STAGE_SECS);
+    env.set_default_prices();
+    set_sol_now(&mut env, 105_000_000);
+    env.run_checkpoint(league);
+
+    // Nobody who traded was idle-cut: only the weakest of the three active
+    // players (p2) is out, and the other two share the pot.
+    let state = env.league(league);
+    assert_eq!(state.status, FINISHED);
+    assert_eq!(state.players[2].status, CUT);
+    assert_eq!(state.players[2].out_at_checkpoint, 1);
+    assert_eq!(state.players[0].status, SURVIVOR);
+    assert_eq!(state.players[1].status, SURVIVOR);
+    assert!(state.players[0].final_equity > state.players[1].final_equity);
+    assert!(state.players[1].final_equity > 0);
+}
+
+#[test]
+fn late_start_shifts_first_checkpoint() {
+    let mut env = TestEnv::new();
+    let start_ts = env.now() + ONE_HOUR;
+    let mut params = env.default_params(start_ts);
+    params.num_checkpoints = 2;
+    let league = env.create_league(params);
+    let players: Vec<Keypair> = (0..4).map(|_| env.new_funded_player(FUNDS)).collect();
+    for player in &players {
+        env.join(player, league);
+    }
+
+    // Nobody starts the league until 300 s after `start_ts`.
+    let late_start = start_ts + 300;
+    env.warp_to(late_start);
+    env.start_league(league);
+    env.set_default_prices();
+    let state = env.league(league);
+    assert_eq!(state.status, LIVE);
+    assert_eq!(state.stage_start_ts, late_start);
+    assert_eq!(state.next_checkpoint_ts(), late_start + STAGE_SECS);
+    assert_eq!(state.end_ts(), late_start + 2 * STAGE_SECS);
+
+    // The nominal first checkpoint time passes: the stage is still open.
+    env.warp_to(start_ts + STAGE_SECS);
+    env.set_default_prices();
+    assert_anchor_err(
+        env.try_run_checkpoint(league),
+        PerpathonError::CheckpointNotDue,
+    );
+    env.trade(&players[0], league, MARKET_SOL, ONE_SOL);
+
+    env.warp_to(late_start + STAGE_SECS - 1);
+    env.set_default_prices();
+    assert_anchor_err(
+        env.try_run_checkpoint(league),
+        PerpathonError::CheckpointNotDue,
+    );
+    env.warp_to(late_start + STAGE_SECS);
+    env.set_default_prices();
+    env.run_checkpoint(league);
+    let state = env.league(league);
+    assert_eq!(state.checkpoints_done, 1);
+    assert_eq!(state.stage_start_ts, late_start + STAGE_SECS);
 }
 
 #[test]
@@ -403,6 +511,7 @@ fn cancelled_league_refunds() {
     env.warp_to(start_ts);
     env.start_league(league);
     assert_eq!(env.league(league).status, CANCELLED);
+    assert_eq!(env.league(league).stage_start_ts, 0);
 
     let token = musdc_ata(&solo.pubkey());
     let vault = vault_of(&league);

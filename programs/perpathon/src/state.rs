@@ -74,10 +74,15 @@ pub struct League {
     pub league_id: u64,
     /// Buy-in per player, in mint base units.
     pub buy_in: u64,
+    /// Registration closes and the league can start at this time.
     pub start_ts: i64,
-    /// Seconds between checkpoints; trading stage `n` ends at
-    /// `start_ts + (n + 1) * checkpoint_interval`.
+    /// Length of every trading stage, in seconds.
     pub checkpoint_interval: i64,
+    /// When the current trading stage began: the time `start_league` made the
+    /// league LIVE, then the time of each checkpoint. The next checkpoint is
+    /// due `checkpoint_interval` later, so a late start or a late crank delays
+    /// the stages that follow instead of shortening them. 0 until LIVE.
+    pub stage_start_ts: i64,
     /// Total buy-ins collected.
     pub pot: u64,
     /// Sum of survivors' `final_equity`, e6 (set at FINISHED).
@@ -108,19 +113,31 @@ impl League {
     /// Account size: Anchor discriminator plus the struct.
     pub const SPACE: usize = 8 + size_of::<League>();
 
-    /// End of the current trading stage; the next checkpoint is due then.
-    /// Saturates instead of overflowing on absurd parameters.
+    /// End of the current trading stage, one interval after it began; the
+    /// next checkpoint is due then. Saturates instead of overflowing on
+    /// absurd parameters.
     pub fn next_checkpoint_ts(&self) -> i64 {
-        let stages = i64::from(self.checkpoints_done).saturating_add(1);
-        self.start_ts
-            .saturating_add(stages.saturating_mul(self.checkpoint_interval))
+        self.stage_start_ts.saturating_add(self.checkpoint_interval)
     }
 
-    /// End of the final stage. Saturates like `next_checkpoint_ts`.
+    /// When the league is expected to end. Saturates like `next_checkpoint_ts`.
+    ///
+    /// - REGISTRATION: nominal, `start_ts + num_checkpoints * interval`.
+    /// - Otherwise: projected from the current stage, `stage_start_ts +
+    ///   (num_checkpoints - checkpoints_done) * interval`. It moves later when
+    ///   a checkpoint runs late, never earlier, and is at least the nominal
+    ///   end. It is only meaningful for a LIVE league: a CANCELLED league
+    ///   never started (`stage_start_ts` is 0) and a FINISHED one reports the
+    ///   start of its last stage.
     pub fn end_ts(&self) -> i64 {
-        self.start_ts.saturating_add(
-            i64::from(self.num_checkpoints).saturating_mul(self.checkpoint_interval),
-        )
+        if self.status == REGISTRATION {
+            return self.start_ts.saturating_add(
+                i64::from(self.num_checkpoints).saturating_mul(self.checkpoint_interval),
+            );
+        }
+        let stages_left = self.num_checkpoints.saturating_sub(self.checkpoints_done);
+        self.stage_start_ts
+            .saturating_add(i64::from(stages_left).saturating_mul(self.checkpoint_interval))
     }
 
     /// Slot index of `owner`. Slots fill in order and never empty, so only
@@ -152,28 +169,71 @@ mod tests {
         league
     }
 
-    #[test]
-    fn layout_sizes_are_pinned() {
-        assert_eq!(size_of::<PlayerSlot>(), 136);
-        assert_eq!(size_of::<League>(), 6672);
-        assert_eq!(League::SPACE, 8 + 6672);
+    /// `league()` after `start_league` ran on time.
+    fn live_league() -> League {
+        let mut league = league();
+        league.status = LIVE;
+        league.stage_start_ts = league.start_ts;
+        league
     }
 
     #[test]
-    fn checkpoint_times() {
-        let mut league = league();
+    fn layout_sizes_are_pinned() {
+        assert_eq!(size_of::<PlayerSlot>(), 136);
+        assert_eq!(size_of::<League>(), 6680);
+        assert_eq!(League::SPACE, 8 + 6680);
+    }
+
+    #[test]
+    fn checkpoint_times_follow_the_stage_start() {
+        let mut league = live_league();
         assert_eq!(league.next_checkpoint_ts(), 1_600);
         assert_eq!(league.end_ts(), 3_400);
+
+        // On-time cranks keep the nominal schedule.
         league.checkpoints_done = 3;
+        league.stage_start_ts = 2_800;
         assert_eq!(league.next_checkpoint_ts(), 3_400);
+        assert_eq!(league.end_ts(), 3_400);
+
+        // A late crank (checkpoint 3 ran at 3_100 rather than 2_800) pushes
+        // the rest of the schedule back by its lateness.
+        league.stage_start_ts = 3_100;
+        assert_eq!(league.next_checkpoint_ts(), 3_700);
+        assert_eq!(league.end_ts(), 3_700);
+    }
+
+    #[test]
+    fn end_ts_is_nominal_in_registration_and_projected_once_live() {
+        let mut league = league();
+        assert_eq!(league.status, REGISTRATION);
+        assert_eq!(league.end_ts(), 3_400);
+
+        // Started 300 s late: the whole schedule shifts by 300.
+        league.status = LIVE;
+        league.stage_start_ts = 1_300;
+        assert_eq!(league.next_checkpoint_ts(), 1_900);
+        assert_eq!(league.end_ts(), 3_700);
+
+        // Two checkpoints done, the second 900 s late: two stages remain.
+        league.checkpoints_done = 2;
+        league.stage_start_ts = 3_400;
+        assert_eq!(league.end_ts(), 4_600);
+
+        // A bogus `checkpoints_done` beyond the count does not underflow.
+        league.checkpoints_done = 9;
+        assert_eq!(league.end_ts(), 3_400);
     }
 
     #[test]
     fn timestamps_saturate_instead_of_overflowing() {
         let mut league = league();
         league.checkpoint_interval = i64::MAX;
+        assert_eq!(league.end_ts(), i64::MAX); // nominal
+        league.status = LIVE;
+        league.stage_start_ts = 1_000;
         assert_eq!(league.next_checkpoint_ts(), i64::MAX);
-        assert_eq!(league.end_ts(), i64::MAX);
+        assert_eq!(league.end_ts(), i64::MAX); // projected
     }
 
     #[test]
