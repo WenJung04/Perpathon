@@ -1,0 +1,242 @@
+# Perpathon: Hackathon Design & Build Plan
+
+## Context
+- **Event:** Solana "Perps and Prediction Markets" hackathon. Submissions close **Tue 8 Dec 2026, 4:00pm ET**. It's now Fri 4 Dec, so we have about 4.5 working days. About 1,400 people are registered and about 95 have submitted.
+- **Main track ($50K):** judges ask one question: *could this be a real product people will actually use?* They want a real user and problem, a working end-to-end demo, a reason it belongs on Solana, and quality of execution. Phoenix, Solflare and World are judging partners.
+- **PREDICT/Spark pm-AMM bounty ($1K investment):** the pm-AMM must be core to the product. Traction counts most (real on-chain users, trades and volume). After that: why pm-AMM, narrative, depth of integration, works end-to-end, standalone potential.
+- **Builder:** solo, some Rust/backend, first Solana project, Windows 11. The repo `c:\Perpathon` is empty (README only).
+- **Goal (user):** a podium on the main track, plus the pm-AMM bounty.
+
+## 1. Product
+
+**One-liner:** *Perpathon is a survival marathon for perps traders on Solana. Everyone gets the same stack and can lose at most the buy-in, and the crowd bets on who survives. Every outcome is settled on-chain.*
+
+**Problems it solves (from research):**
+| Pain today | How Perpathon answers it |
+|---|---|
+| Wick liquidations wipe out a trader's whole margin | The most you can lose is a fixed buy-in |
+| Competitions and leaderboards are won by the biggest wallets; points programs attract wash trading | Equal starting stacks mean skill beats capital, and ranking is by PnL, not volume |
+| Prediction-market outcomes get disputed (UMA votes, company committees) | Spectator markets settle themselves from on-chain league state, with no vote and no admin |
+| Long-tail markets are empty | The pm-AMM keeps per-player markets tradable without an order book |
+| Beginners are scared of leverage | A game format, clear rules and a safe sandbox |
+
+**Users:** (1) retail perps traders who want to win on skill; (2) beginners learning leverage with capped risk; (3) spectators and fans who bet on traders, esports-style; (4) later, communities, influencers and perp DEXs who run leagues to acquire users.
+
+**Why Solana:** fast, cheap transactions for many small trades and checkpoint triggers; signed Pyth prices; composability with the pm-AMM, since our program calls it directly to create and settle markets; mobile wallets (Phantom, Solflare).
+
+**Closest competitors and how we differ:**
+- **Clash of Perps** gamifies real trading, but has no equal stacks and no spectator markets.
+- **Defi App Battle Royale** and **Hyperliquid Last Man Standing** are one-off contests run by an exchange.
+- **Pacifica Colosseum** is a battle royale on Pacifica.
+
+We differ on four points: anyone can start a league, the rules are enforced on-chain, the maximum loss is capped, and spectator pm-AMM markets settle themselves.
+
+**Business model (pitch):**
+- The league creator takes a fee (default 5% of the pot).
+- As the creator of each spectator market, we earn the pm-AMM creator share (50% of its 2% swap fee).
+- Later: leagues as a service for perp DEXs, with real trades routed to Phoenix or Pacifica through their builder codes.
+
+## 2. Game rules (MVP defaults, all configurable per league; these are my calls)
+- **Collateral:** PREDICT's devnet mock USDC, mUSDC (mint `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`, 6 decimals). Its faucet (`POST https://pm-amm-devnet.vercel.app/api/faucet`) gives 1,000 per wallet per hour. The same token is used for buy-ins and spectator bets.
+- **Buy-in and stack:** 10 mUSDC buys 10,000 chips, the same for every player. Minimum 2 players and maximum 48 per league. Registration closes at `start_ts`. If fewer than the minimum have joined, the league is cancelled and buy-ins are refunded.
+- **Markets:** SOL-PERP, BTC-PERP and ETH-PERP, priced by Pyth. One net position per market. Max leverage 20x. Taker fee is 5 bps of notional, in chips.
+- **Margin math:**
+  - equity = cash + Σ size×(mark−entry)
+  - notional = Σ |size|×mark
+  - after a trade, notional must be ≤ equity × max leverage
+  - a player is liquidatable when equity < notional × 5% (maintenance), or when equity ≤ 0
+  - liquidation means elimination
+- **Checkpoints:** 4 of them, at `start_ts + k×interval`. At each checkpoint:
+  1. players are marked at the checkpoint price;
+  2. liquidated players are already out;
+  3. players who made no trade in the stage are cut first (anti-camping);
+  4. then the bottom 25% by equity are cut (at least 1, at least 1 survivor kept, ties go to the earlier joiner).
+  - **Sprint** = 10-minute interval (for demos and events). **Marathon** = 24-hour interval.
+- **Finish:** after the last checkpoint, survivors split (pot − 5% creator fee) in proportion to final equity. Each player claims their own payout.
+- **Spectator markets:**
+  - For up to 8 featured players (default: the first 8 to join), the program creates a pm-AMM binary market: "Will @player survive to the finish?"
+  - Each market closes at the league's end, starts at a price of 0.75^4 ≈ 32%, and is seeded with 50 mUSDC by the creator.
+  - Once the league finishes, our program settles each market as YES or NO based on that player's status.
+
+## 3. Architecture & tech stack
+
+```
+ Browser (Next.js, Phantom/Solflare)
+   ├─ perpathon program (Anchor 1.0, devnet) ── reads ──> Pyth price accounts (devnet)
+   │      └─ CPI ──> PREDICT pm-AMM (GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y)
+   ├─ @pm-amm/sdk (spectators buy/sell YES/NO, claim)
+   └─ PREDICT faucet API (mUSDC)
+ Keeper (Node/TS, Railway or local): price pusher, liquidation scan, checkpoint triggers, market create/settle
+```
+
+**On-chain program `perpathon`** (Rust, Anchor 1.0 via `avm`, crate `pyth-solana-receiver-sdk` 2.x)
+- `League` (zero-copy PDA `["league", creator, league_id]`):
+  - params (buy-in, start time, interval, number of checkpoints, cut bps, max leverage, maintenance bps, creator fee bps, mint)
+  - status (Registration / Live / Finished / Cancelled)
+  - `next_checkpoint`, pot, `total_final_equity`
+  - on-chain traction counters (`trade_count`, `volume_notional`)
+  - `players: [PlayerSlot; 48]`, about 7 KB, which stays under the 10 KB limit for creating an account from a program
+- `PlayerSlot`: owner, cash, `positions[3]{size, entry}`, status (Alive / Liquidated / Cut / Survivor), out-at-checkpoint, traded-this-stage, final equity, claimed, spectator market pubkey.
+- The vault is an associated token account owned by the League PDA.
+- `market_authority`: a separate PDA `["mkt_auth", league]` that holds no data, owns no accounts and is funded with about 0.3 SOL. It signs as creator, payer and resolver for the pm-AMM calls.
+- **Instructions:**
+  - `create_league`, `join_league`, `trade(market, size_delta)`, `liquidate(slot)`
+  - `run_checkpoint()`: anyone can trigger it once it's due; the last one finalizes the league
+  - `claim()`: survivor payout, or refund when cancelled; `claim_creator_fee`
+  - `create_spectator_market(slot, market_id)`: our program calls pm-AMM's `initialize_market`, signed by `market_authority`
+  - `resolve_spectator_market(slot)`: our program calls pm-AMM's `resolve_market` with YES if the player survived, otherwise NO
+  - The pm-AMM interface is generated with `declare_program!(pm_amm)` from `idls/pm_amm.json`.
+- **Prices:**
+  - **Primary:** run Pyth's open-source price pusher (a Hermes API key from Pyth is needed) to keep the SOL, BTC and ETH feed accounts on devnet fresh every 5–10 s. The program reads them with `get_price_no_older_than(clock, 60, feed_id)`.
+  - **Fallback A:** post a signed update inside each transaction with `@pythnetwork/pyth-solana-receiver`.
+  - **Fallback B:** a price account written by our keeper, documented as a hackathon shortcut.
+- **Trading cut-off:** trades are rejected once `now ≥` the next checkpoint time, until the checkpoint has run.
+
+**Keeper** (TypeScript, Node, `@anchor-lang/core` + `@solana/web3.js`)
+- Every ~5 s: run the price pusher, simulate equities and trigger `liquidate`, trigger `run_checkpoint` when due, create spectator markets when a league goes live (plus a 50 mUSDC `deposit_liquidity` through the SDK), and settle markets after the finish.
+
+**Frontend** (Next.js App Router + TypeScript + Tailwind, `@solana/wallet-adapter` with Phantom and Solflare, `@pm-amm/sdk`, `lightweight-charts`, live prices from the Pyth Hermes stream)
+- `/` lobby: live and upcoming leagues, "Create league" with Sprint/Marathon presets, a one-click "Get test USDC" faucet, and a devnet SOL faucet link.
+- `/league/[id]`:
+  - countdown to the next checkpoint, with the cut line shown
+  - leaderboard (equity, status, live/out)
+  - trade panel (long/short, size, leverage, liquidation price)
+  - your positions
+  - spectator tab (featured players' YES prices, buy/sell, claim)
+  - finish screen with payouts and explorer links
+- `/stats`: on-chain traction (leagues, players, trades, notional volume from the League counters, spectator volume from the pm-AMM vaults), each figure with an explorer link. This is the evidence for the bounty's traction criterion.
+- Mobile-first layout, tested in Phantom's in-app browser.
+
+**Client stack choice (my call):** `@solana/web3.js` v1 + `@anchor-lang/core` everywhere, because the pm-AMM SDK is built on them. Mixing in `@solana/kit` would cost time for no gain in 5 days.
+
+**Infrastructure:**
+- RPC: Helius free developer plan (a hackathon perk), with OrbitFlare as backup.
+- Hosting: the frontend on Vercel; the keeper and price pusher on Railway, or on the laptop during events.
+
+**Dev environment on Windows:**
+- Install WSL2 Ubuntu, then rustup, the Agave Solana CLI, `avm install` Anchor 1.0, Node 20+ with pnpm, and Surfpool.
+- Get 5–10 devnet SOL early. Deploying the program and creating markets (about 0.05 SOL each) need it, and faucets are rate-limited: try faucet.solana.com with a GitHub login, plus the Helius and QuickNode faucets.
+
+**Repo layout**
+```
+programs/perpathon/src/{lib.rs,state.rs,math.rs,errors.rs,instructions/*.rs}
+idls/pm_amm.json            # vendored pm-AMM IDL (MIT) for declare_program!
+tests/                      # LiteSVM unit + Surfpool integration
+keeper/                     # TS keeper + price pusher config
+app/                        # Next.js frontend
+scripts/                    # seed-league, verify-resolution, stats
+docs/superpowers/specs/2026-12-04-perpathon-design.md
+README.md
+```
+
+## 4. Schedule (deadline Tue 8 Dec, 4:00pm ET; aim to submit by about 12:00 ET)
+
+**Day 1, Fri 4 Dec: set up and remove the two big risks first**
+- Set up WSL2 and the toolchain; get devnet SOL, a Pyth Hermes API key and Helius RPC.
+- **Test A:** on Surfpool with pm-AMM cloned from devnet, a minimal program uses a data-less PDA to call `initialize_market`, then `deposit_liquidity` and `resolve_market`. If this fails, switch to having the keeper wallet create and settle markets, plus a public `verify-resolution` script.
+- **Test B:** run Pyth's price pusher on devnet for SOL, BTC and ETH, and read the prices from a test instruction. If this fails, use Fallback A or B.
+- Program skeleton: `create_league`, `join_league`, vault.
+
+**Day 2, Sat 5 Dec: program core**
+- `trade` with margin checks, `liquidate`, `run_checkpoint`, finalize, `claim` and cancel/refund, the spectator create/settle instructions, and the on-chain counters.
+- LiteSVM tests for the maths.
+- Deploy to devnet. Keeper v1.
+
+**Day 3, Sun 6 Dec: frontend and first live run**
+- Lobby, league page, trade panel, leaderboard, faucet, and spectator tab using `@pm-amm/sdk`.
+- A full Sprint run end to end with 3 wallets.
+- Evening: **Perpathon Sprint #1** with friends.
+
+**Day 4, Mon 7 Dec: traction and polish**
+- Fix bugs, mobile layout, `/stats` page.
+- Public Sprints #2 and #3: post on X, in the hackathon Discord, the Superteam chats and PREDICT's Telegram.
+- Start a 24-hour **Marathon** that finishes on the morning of 8 Dec.
+
+**Day 5, Tue 8 Dec (morning): ship**
+- Record the video, write the README, make the slides, update `/stats` numbers, submit.
+- The time until 4pm ET is buffer.
+
+**Cut order if behind schedule** (drop from the top first):
+1. the 24-hour Marathon
+2. Solflare-specific polish
+3. the price chart
+4. creating spectator markets from our program (fall back to the keeper creating them)
+
+Never cut: the end-to-end league flow, spectator markets, and the devnet live runs.
+
+## 5. Traction plan (bounty: traction carries the most weight)
+- **Target by submission:** 20+ unique wallets, 100+ trades, 5+ settled spectator markets, and real pm-AMM volume.
+- **Keep onboarding to one click:** connect wallet, get test USDC, join.
+- Put a share link on every league ("Join my Perpathon").
+- Run the events at fixed announced times (Sprint every few hours on 6–7 Dec).
+- `/stats` shows the on-chain proof. The submission text lists program IDs and explorer links.
+
+## 6. Submission & presentation
+- **Submit all three links:**
+  - the GitHub repo
+  - the live demo (Vercel, devnet)
+  - a **2:30 video**, unlisted on YouTube or Loom
+- **Slides:** optional. Make 6 slides (Problem, Solution, How it works diagram, Why Solana & why pm-AMM, Traction, Roadmap/business), use them inside the video, and link the deck. The working product decides the score, and slides alone won't.
+- **Video script:**
+  - 0:00–0:20: the problem (wick liquidations, whale leaderboards, disputed outcomes)
+  - 0:20–0:40: what Perpathon is
+  - 0:40–2:00: live demo (faucet → join → leveraged trade → checkpoint cut happens live → a spectator buys YES on a player → finish → payouts plus the market settling itself, shown on the explorer)
+  - 2:00–2:20: traction numbers and why Solana
+  - 2:20–2:30: roadmap (real-USDC leagues on mainnet, routing to Phoenix/Pacifica, leagues as a service)
+- **README:** problem and solution; how to play; architecture diagram; program IDs; how to run locally; a **"Why pm-AMM"** section; and **"Built during the hackathon"** (everything) and **"Open source used"** (pm-AMM under MIT, Pyth).
+- **"Why pm-AMM" argument (bounty criterion 2):**
+  - "Will this trader survive?" depends on equity that moves like a random walk. That is the Gaussian setting the pm-AMM was derived for.
+  - Its liquidity, which shrinks as sqrt(T−t), matches how information arrives as checkpoints pass.
+  - Order books would sit empty for markets on a single player.
+  - LMSR loses LPs more money in markets that change over time.
+  - Parimutuel pools give no live price.
+- **Risk note for the pitch:** a version with real money would be framed as a skill contest, with geo-restrictions where needed. The MVP is devnet-only.
+
+## 7. Risks & fallbacks
+| Risk | Fallback |
+|---|---|
+| A PDA can't act as pm-AMM creator or resolver (unread handler checks, payer constraints) | The keeper wallet creates and settles markets; a public `verify-resolution` script proves each result from league state |
+| No Pyth feeds on devnet, or no Hermes key | Post updates inside each transaction (Fallback A), or a keeper-written price account (Fallback B) |
+| Running out of devnet SOL | Several faucets; keep the program small; fund the keeper wallet first |
+| All trades lock the single League account | Fine at hackathon scale (48 players); note sharding per player as future work |
+| Players camp in cash | Idle players are cut first |
+| A learning-curve blowup on day 1 | Strict cut order in §4; tests A and B come before any feature work |
+
+## 8. Verification
+- **Unit (LiteSVM, crafted price accounts):**
+  - long/short PnL, average entry and flips
+  - margin rejection above 20x
+  - liquidation threshold
+  - checkpoint cut counts and ties, and idle players cut first
+  - payouts add up to at most pot − fee; refund on cancel
+- **Integration (Surfpool, cloning pm-AMM and mUSDC from devnet):** the full lifecycle with 3 wallets:
+  1. create a league
+  2. players join and trade
+  3. trigger the checkpoints
+  4. finish and claim
+  5. spectator market: our program creates it, it gets traded, our program settles it, and the winnings are claimed
+- **Devnet end to end:** run a Sprint through the UI in two browsers (Phantom and Solflare) and check every step on Solana Explorer. Check that the `/stats` numbers match on-chain accounts.
+- **Mobile:** play a full Sprint from Phantom's in-app browser.
+
+## 9. Decisions
+- **User decided:**
+  - Concept: survival league plus spectator bets
+  - Solo builder with some Rust
+  - Goal: main track plus the pm-AMM bounty
+  - Approach: game rules enforced on-chain
+- **My calls (open to change):**
+  - all game parameters in §2
+  - a single zero-copy League account with at most 48 players
+  - mUSDC as collateral
+  - web3.js v1 + `@anchor-lang/core` as the client stack
+  - Pyth price pusher as the primary price source
+  - at most 8 featured spectator markets
+  - Vercel and Railway for hosting
+  - WSL2 for development
+  - the 6-slide deck kept optional
+
+## 10. Status
+- Design approved on 4 Dec 2026. The task-level implementation plan lives in `docs/superpowers/plans/`.
+
+## Sources
+[Solana Compass: perps volume](https://solanacompass.com/news/solana-perp-platforms-cross-108-trillion-in-cumulative-volume-second-globally) · [State of Solana Perps 2026](https://builtonbulk.xyz/state-of-solana-perps-2026/) · [SolanaFloor: Pacifica](https://solanafloor.com/news/pacifica-leads-solana-perps-volume-flawed-metric) · [Kalshi on Solana](https://news.kalshi.com/p/kalshi-solana-tokenized-predictions) · [Phoenix perps](https://coinfomania.com/solana-phoenix-perpetuals-launch/) · [Pacifica builder program](https://pacifica.gitbook.io/docs/programs/builder-program) · [pm-AMM repo](https://github.com/sparkfun-labs/pm-amm) · [Dune: fast markets](https://dune.com/blog/polymarket-fast-markets) · [UMA disputes](https://crypto.news/how-prediction-markets-resolve-uma-optimistic-oracle/) · [Wick liquidations](https://github.com/oxelmour/airbag/issues/1) · [Clash of Perps](https://x.com/xaitoshi_/status/2053757589784027569) · [Defi App Battle Royale](https://docs.defi.app/knowledge-base/reference/past-events/battle-royale) · [Colosseum Frontier winners](https://blog.colosseum.com/announcing-the-winners-of-the-solana-frontier-hackathon/) · [Pyth on Solana](https://docs.pyth.network/price-feeds/use-real-time-data/solana) · [Solana tooling 2026](https://docs.chainstack.com/docs/solana-tooling)
