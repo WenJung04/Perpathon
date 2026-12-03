@@ -46,7 +46,7 @@
   - `1 <= num_checkpoints <= 10`
   - `1 <= cut_bps <= 5000`
   - `1 <= max_leverage <= 50`
-  - `maint_bps * max_leverage < 10_000`
+  - `maint_bps * max_leverage <= 10_000` (so the 500 bps / 20x defaults are valid)
   - `creator_fee_bps <= 2000`
   - `buy_in > 0`
 - Secrets: keypairs live outside the repo (`~/.config/solana/` in WSL) or in a git-ignored `.keys/` folder. Never commit a keypair, a `.env` file or an API key.
