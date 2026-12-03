@@ -231,6 +231,7 @@ Never cut: the end-to-end league flow, spectator markets, and the devnet live ru
   - Vercel and Railway for hosting
   - WSL2 for development
   - the 6-slide deck kept optional
+- Test A (4 Dec): PASS — in LiteSVM, against pm-AMM and Metaplex dumped from devnet, the data-less `spike_auth` PDA created a pm-AMM market by CPI to `initialize_market` (as authority and rent payer) and resolved it YES by CPI to `resolve_market`; a random signer is rejected (`Unauthorized`, 6008). Name: no limit hit at 9 chars (`PRP-SPIKE`); pm-AMM allows 1–64 bytes, and the YES/NO metadata names (`YES - <name>`) are cut at 32 bytes. CU: create 141,092; resolve 13,675; the first `deposit_liquidity` about 625k, over the 200k default, so the keeper must set a CU limit. Caveats: pm-AMM requires `end_ts > now + 300` (`InvalidDuration`, 6012; the plan's `now + 100` failed), so a spectator market can only be created more than 5 min before league end; `Market.winning_side` is stored as 1 = Yes, 2 = No (0 = unresolved); pm-AMM has no on-chain IDL, so `idls/pm_amm.json` is vendored from GitHub. Task 8 uses the CPI path.
 
 ## 10. Status
 - Design approved on 4 Dec 2026. The task-level implementation plan lives in `docs/superpowers/plans/`.
