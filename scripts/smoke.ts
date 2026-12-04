@@ -5,6 +5,7 @@
 //   npx tsx scripts/smoke.ts --phase preflight   does Pyth Pro answer with a fresh price?
 //   npx tsx scripts/smoke.ts --phase race        start, trade the first stage
 //   npx tsx scripts/smoke.ts --phase finish      checkpoints, claims, markets
+//   npx tsx scripts/smoke.ts --phase summary     the summary table of the latest league, read from the chain (no transactions)
 //   npx tsx scripts/smoke.ts                     all of the above, in order
 //
 // Options: --start-in <secs> (default 600), --interval <secs> (180),
@@ -141,7 +142,6 @@ type SmokeState = {
   marketIds: Record<string, string>;
   txs: { label: string; signature: string }[];
   baseline?: { sol: string; usdc: Record<string, string> };
-  payouts: Record<string, string>;
   done: { setup?: number; race?: number; finish?: number };
 };
 
@@ -623,6 +623,14 @@ async function checkpoints(ctx: Ctx): Promise<void> {
     const league = await fetchLeague(ctx);
     if (league.status !== LIVE) return;
     const due = league.stageStartTs.toNumber() + league.checkpointInterval.toNumber();
+    // The trades of this stage come first, every time round. After a checkpoint
+    // they are what keeps the players alive, and if a run died between the
+    // checkpoint and these trades, this is where the rerun makes them. They are
+    // skipped when the stage already has its notional (tradeStage checks) and
+    // when the stage is over (the program refuses a trade from `due` on).
+    const stage = `stage ${league.checkpointsDone + 1}`;
+    if ((await ctx.clock.sync()) < due) await tradeStage(ctx, stage);
+    else log(`  ${stage}: its time is up, no trades`);
     await ctx.clock.waitUntil(due + 1, `checkpoint ${league.checkpointsDone + 1}`);
     // The price must be stamped at or after the deadline, so it is fetched after it.
     await sendPricedTx(
@@ -633,25 +641,45 @@ async function checkpoints(ctx: Ctx): Promise<void> {
         runCheckpointIxs(ctx.program, { cranker: ctx.deployer.publicKey, league: ctx.league, update, precedingIxs }),
       { fetchUpdate: () => fetchProUpdate({ notBeforeSecs: due }), retryOn: new RegExp(`${STALE_PRICE.source}|CheckpointNotDue`) },
     );
-    const after = await fetchLeague(ctx);
-    printLeague(after);
-    if (after.status === LIVE) await tradeStage(ctx, `stage ${after.checkpointsDone + 1}`);
+    printLeague(await fetchLeague(ctx));
   }
+}
+
+/** The same amounts as the program (`math.rs`, `claim.rs`), floored the same way. */
+function bn(value: BN): bigint {
+  return BigInt(value.toString());
+}
+
+function creatorFeeOf(league: LeagueAccount): bigint {
+  const pot = bn(league.pot);
+  return (pot * BigInt(league.creatorFeeBps)) / 10_000n;
+}
+
+/** What the league owes the player in `index`, in mUSDC base units: 0 unless it is FINISHED (or CANCELLED). */
+function owedTo(league: LeagueAccount, index: number): bigint {
+  const slot = league.players[index]!;
+  if (league.status === CANCELLED) return bn(league.buyIn);
+  if (league.status !== FINISHED) return 0n;
+  const pool = bn(league.pot) - creatorFeeOf(league);
+  const total = bn(league.totalFinalEquity);
+  if (total === 0n) return pool / BigInt(league.playerCount); // nobody survived: equal shares
+  if (slot.status !== SURVIVOR) return 0n;
+  const share = (pool * bn(slot.finalEquity)) / total;
+  return share < pool ? share : pool;
 }
 
 async function claimAll(ctx: Ctx): Promise<void> {
   const league = await fetchLeague(ctx);
-  const sharedEqually = league.status === FINISHED && league.totalFinalEquity.isZero();
   for (const [index, player] of ctx.players.entries()) {
     const slot = league.players[index]!;
     const key = player.keypair.publicKey;
-    const owed = league.status === CANCELLED || sharedEqually || (league.status === FINISHED && slot.status === SURVIVOR);
-    if (!owed) {
+    const owed = owedTo(league, index);
+    if (owed === 0n) {
       log(`  player ${player.name} is ${SLOT_STATUS[slot.status]}: nothing to claim`);
       continue;
     }
     if (slot.claimed !== 0) {
-      log(`  player ${player.name} already claimed`);
+      log(`  player ${player.name} already claimed ${formatUsdc(owed)} mUSDC`);
       continue;
     }
     const before = await usdcBalance(ctx.connection, key);
@@ -668,9 +696,8 @@ async function claimAll(ctx: Ctx): Promise<void> {
       .instruction();
     await send(ctx, `claim ${player.name} (${SLOT_STATUS[slot.status]})`, player.keypair, [ix]);
     const paid = (await usdcBalance(ctx.connection, key)) - before;
-    ctx.state.payouts[key.toBase58()] = paid.toString();
-    saveState(ctx.state);
     log(`  player ${player.name} was paid ${formatUsdc(paid)} mUSDC`);
+    if (paid !== owed) throw new Error(`player ${player.name} was paid ${formatUsdc(paid)} mUSDC, but the league owed ${formatUsdc(owed)}`);
   }
 }
 
@@ -681,7 +708,7 @@ async function claimCreatorFee(ctx: Ctx): Promise<void> {
     return;
   }
   if (league.creatorFeeClaimed !== 0) {
-    log("  creator fee already claimed");
+    log(`  creator fee already claimed (${formatUsdc(creatorFeeOf(league))} mUSDC)`);
     return;
   }
   const creator = ctx.deployer.publicKey;
@@ -699,8 +726,8 @@ async function claimCreatorFee(ctx: Ctx): Promise<void> {
     .instruction();
   await send(ctx, "claim_creator_fee", ctx.deployer, [ix]);
   const paid = (await usdcBalance(ctx.connection, creator)) - before;
-  ctx.state.payouts[creator.toBase58()] = paid.toString();
   log(`  creator fee: ${formatUsdc(paid)} mUSDC`);
+  if (paid !== creatorFeeOf(league)) throw new Error(`the creator was paid ${formatUsdc(paid)} mUSDC, but the fee is ${formatUsdc(creatorFeeOf(league))}`);
 }
 
 async function resolveMarkets(ctx: Ctx): Promise<void> {
@@ -751,6 +778,9 @@ async function sweep(ctx: Ctx): Promise<void> {
 }
 
 async function finish(ctx: Ctx): Promise<void> {
+  if ((await fetchLeague(ctx)).status === REGISTRATION) {
+    throw new Exit(1, "the league has not started: run --phase race first");
+  }
   step("finish: checkpoints");
   await checkpoints(ctx);
   step("claims");
@@ -761,8 +791,11 @@ async function finish(ctx: Ctx): Promise<void> {
   await resolveMarkets(ctx);
   step("sweep the market authority");
   await sweep(ctx);
-  ctx.state.done.finish = Date.now();
-  saveState(ctx.state);
+  // Only a FINISHED league closes the smoke league; otherwise a rerun can pick it up again.
+  if ((await fetchLeague(ctx)).status === FINISHED) {
+    ctx.state.done.finish = Date.now();
+    saveState(ctx.state);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -799,7 +832,7 @@ async function summary(ctx: Ctx): Promise<boolean> {
   for (const [index, player] of ctx.players.entries()) {
     const slot = league.players[index]!;
     const key = player.keypair.publicKey.toBase58();
-    const payout = BigInt(ctx.state.payouts[key] ?? "0");
+    const payout = slot.claimed !== 0 ? owedTo(league, index) : 0n;
     if (slot.status === SURVIVOR && payout > 0n) survivorsPaid++;
     let side = "-";
     if (!slot.spectatorMarket.equals(PublicKey.default)) {
@@ -818,8 +851,14 @@ async function summary(ctx: Ctx): Promise<boolean> {
   const idle = league.players[2]!;
   if (idle.status !== CUT) failures.push(`the idle player is ${SLOT_STATUS[idle.status]}, expected CUT`);
   if (survivorsPaid < 1) failures.push("no SURVIVOR was paid");
-  const fee = ctx.state.payouts[ctx.deployer.publicKey.toBase58()];
-  log(`\ncreator fee ${formatUsdc(BigInt(fee ?? "0"))} mUSDC`);
+  log(`\ncreator fee ${formatUsdc(league.creatorFeeClaimed !== 0 ? creatorFeeOf(league) : 0n)} mUSDC`);
+  if (league.creatorFeeClaimed === 0) failures.push("the creator fee was not claimed");
+
+  // The sweep leaves nothing in the market authority: no SOL, no swap fees.
+  const authoritySol = await sol(ctx, ctx.marketAuthority);
+  const authorityFees = await tokenBalance(ctx.connection, ataOf(ctx.marketAuthority));
+  log(`market authority after the sweep: ${formatSol(authoritySol)} SOL, ${formatUsdc(authorityFees)} mUSDC`);
+  if (authoritySol !== 0n || authorityFees !== 0n) failures.push("the market authority still holds SOL or fees: the sweep did not run");
 
   if (base) {
     log(`\nSOL spent (all four wallets, rent of the new accounts included): ${formatSol(BigInt(base.sol) - BigInt(now.sol))}`);
@@ -852,16 +891,17 @@ const { values: args } = parseArgs({
   },
 });
 
-const USAGE = `usage: npx tsx scripts/smoke.ts [--phase setup|preflight|race|finish|all]
+const USAGE = `usage: npx tsx scripts/smoke.ts [--phase setup|preflight|race|finish|summary|all]
          [--start-in <secs>] [--interval <secs>] [--checkpoints <n>] [--new]
 
   setup      fund 3 players, create the league, join, create and seed the 2 spectator markets (no prices needed)
   preflight  fetch one Pyth Pro update and check it is under 5 s old (exit 2 if not)
   race       start the league, trade the first stage, a liquidation probe, the spectator's swap
   finish     checkpoints, claims, creator fee, settle the markets, sweep
+  summary    print the summary table of the latest league, from the chain alone (sends nothing; exit 1 if it fails the checks)
   all        setup, race and finish in order (default)`;
 
-const PHASES = ["setup", "preflight", "race", "finish", "all"] as const;
+const PHASES = ["setup", "preflight", "race", "finish", "summary", "all"] as const;
 type Phase = (typeof PHASES)[number];
 
 function positive(name: string, value: string | undefined): number {
@@ -877,7 +917,8 @@ async function buildContext(phase: Phase, createNew: boolean): Promise<Ctx> {
   const clock = new ChainClock(connection);
 
   let state = loadState();
-  const fresh = createNew || !state || state.done.finish !== undefined;
+  if (phase === "summary" && !state) throw new Exit(1, `no smoke league in ${path.relative(REPO_ROOT, STATE_PATH)}`);
+  const fresh = phase !== "summary" && (createNew || !state || state.done.finish !== undefined);
   if (fresh && phase !== "setup" && phase !== "all") {
     throw new Exit(1, `no unfinished smoke league in ${path.relative(REPO_ROOT, STATE_PATH)}: run --phase setup first`);
   }
@@ -900,7 +941,6 @@ async function buildContext(phase: Phase, createNew: boolean): Promise<Ctx> {
       numCheckpoints: checkpointCount,
       marketIds: {},
       txs: [],
-      payouts: {},
       done: {},
     };
   }
@@ -937,11 +977,18 @@ async function main(): Promise<number> {
     return (await proFresh()) ? 0 : 2;
   }
 
+  if (phase === "summary") {
+    const ctx = await buildContext(phase, false);
+    log(`league #${ctx.state.leagueId} ${ctx.league.toBase58()}`);
+    return (await summary(ctx)) ? 0 : 1;
+  }
+
   // Race and `all` trade and run checkpoints; finish does too while a checkpoint is left.
   let needsPrices = phase === "race" || phase === "all";
   if (phase === "finish") {
     const state = loadState();
     if (!state || state.done.finish !== undefined) throw new Exit(1, "no unfinished smoke league: run --phase setup first");
+    if (state.done.race === undefined) throw new Exit(1, "the race has not run for this league: run --phase race first");
     const deployer = loadDeployer();
     const league = await getProgram(connection, deployer).account.league.fetchNullable(leaguePda(deployer.publicKey, state.leagueId));
     needsPrices = league?.status === LIVE || league?.status === REGISTRATION;
