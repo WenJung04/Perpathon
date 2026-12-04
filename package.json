@@ -7,7 +7,9 @@
   "scripts": {
     "pusher": "tsx scripts/pusher/run-pusher.ts",
     "read-prices": "tsx scripts/read-prices.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "faucet": "tsx scripts/faucet.ts",
+    "smoke": "tsx scripts/smoke.ts"
   },
   "engines": {
     "node": ">=24"
@@ -16,6 +18,7 @@
     "@anchor-lang/core": "^1.2.2",
     "@pythnetwork/hermes-client": "^3.1.0",
     "@pythnetwork/pyth-solana-receiver": "^0.17.0",
+    "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",
     "dotenv": "^18.0.10"
   },

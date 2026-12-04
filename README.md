@@ -45,6 +45,47 @@ Why scripts: `/mnt/c` is a root-owned mount here, so `llvm-objcopy` (the last st
 
 The program ID `2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq` comes from a program keypair backed up at `.keys/perpathon-program-keypair.json`. `build.sh` seeds it into a fresh target directory, so a `cargo clean` or a new target dir does not change the ID. Keypairs and wallets are never committed (`target/`, `.keys/` and `.env*` are git-ignored); keep a copy of that file elsewhere before deploying.
 
+## Devnet
+
+| | |
+| --- | --- |
+| Program ID | `2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq` (`config/devnet.json` `perpathonProgramId`) |
+| pm-AMM | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` |
+| Collateral | mUSDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` (faucet: `npx tsx scripts/faucet.ts <pubkey>`) |
+
+`.env` (git-ignored, see `.env.example`) holds `HELIUS_RPC_URL`, `KEYPAIR_PATH` (the deploy and creator wallet) and, for the price pusher, `PYTH_API_KEY`. Install the script dependencies once with `npm install` (Node 24, on Windows).
+
+### Deploy
+
+```bash
+wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/build.sh && ./scripts/deploy.sh'
+solana program show 2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq -u d
+```
+
+`scripts/deploy.sh` runs `solana program deploy target/deploy/perpathon.so --program-id target/deploy/perpathon-keypair.json` through the `HELIUS_RPC_URL` in `.env` (it never prints the URL). The upgrade authority is the wallet of the Solana CLI config. The program needs about 1 SOL of programdata rent, plus a buffer of the same size that is refunded. A failed deploy leaves its buffer behind: `solana program close --buffers -u d` gets the SOL back.
+
+Devnet (Agave 4.4/4.5) accepts new uploads only as SBPFv3, in the newer ELF format. A build with solana-cli 3.1.10 and platform-tools v1.52 (the default `./scripts/build.sh` output, SBPFv0) is rejected in the last step of the deploy with `Detected sbpf_version required by the executable which are not enabled`. Deploying needs a Solana CLI and platform-tools that build and verify `--arch v3`.
+
+### Run the smoke test
+
+`scripts/smoke.ts` runs a 3-player league with two spectator markets through every instruction on devnet, with every transaction printed as an explorer link, and ends with a summary table (league status, each slot's status, final chips and payout, both markets' resolved side, SOL and mUSDC spent). It exits 0 only if the league is FINISHED, the idle player is CUT, a SURVIVOR was paid and both markets settled the way the league state implies.
+
+It keeps its player keypairs (`.keys/smoke-player-{A,B,C}.json`) and progress (`.keys/smoke-state.json`) in the git-ignored `.keys/`, and checks the chain before each step, so a phase can be run again after a failure.
+
+```bash
+npx tsx scripts/smoke.ts --phase setup      # no prices needed
+npx tsx scripts/smoke.ts --phase preflight  # are the three Pyth feeds fresh? exit 2 if not
+npx tsx scripts/smoke.ts --phase race       # needs fresh prices
+npx tsx scripts/smoke.ts --phase finish     # needs fresh prices
+npx tsx scripts/smoke.ts                    # all of the above
+```
+
+- **setup** funds the three players with 0.05 SOL and mUSDC from the faucet (the deployer gets mUSDC too), creates a league (buy-in 10 mUSDC, start in `--start-in` seconds, default 600; `--interval` seconds per stage, default 180; `--checkpoints`, default 2; 0.1 SOL market budget; 20x, 25% cut, 5% fee), joins the players, creates spectator markets for slots 0 and 1 during registration, and has the deployer put 50 mUSDC of liquidity into each.
+- **race** waits for the start time, calls `start_league`, then trades the first stage: player A goes long SOL and player B short BTC with 10,500 chips of notional each (a stage counts as active from 10,000), player C stays idle and buys YES on slot 0's market.
+- **finish** runs each checkpoint when it is due (trading again in the next stage), then claims, `claim_creator_fee`, `resolve_spectator_market` for both slots and `sweep_market_authority`. Expected: player C and one of A and B are CUT, the other is the SURVIVOR and takes the pot less the creator fee, and the survivor's market settles YES, the other NO.
+
+**The price pusher must be running** for race and finish (`npm run pusher`, which needs `PYTH_API_KEY`): `trade` and `run_checkpoint` read the three pinned Pyth push-oracle accounts and refuse prices older than 60 s. Those two phases check that all three feeds are under 45 s old first, and otherwise stop with exit code 2 before spending anything; `npm run read-prices` shows the feeds. Setup does not need prices, so it can run first. `--skip-price-check` is accepted only where no prices are needed.
+
 ## Upgradeability
 
 The program is deployed upgradeable on devnet, and the deploy wallet holds the upgrade authority. "No admin over outcomes" is a property of the deployed code: no instruction lets anyone, the league creator included, override a league result or a spectator market's resolution. It holds only as long as that code is the code that runs. A mainnet version would freeze the upgrade authority (`solana program set-upgrade-authority <PROGRAM_ID> --final`) or put it under a multisig.
