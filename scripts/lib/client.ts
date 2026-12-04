@@ -429,17 +429,30 @@ export class ChainClock {
     return this.chain + Math.floor((Date.now() - this.local) / 1000);
   }
 
-  /** Sleeps until the cluster clock reaches `ts`, then returns the synced time. */
+  /**
+   * Sleeps until the cluster clock reaches `ts`, then returns the time.
+   * A wait can last minutes, so a failed RPC call while waiting is not fatal:
+   * the local clock carries on and the next sync corrects it. Five failures in
+   * a row throw.
+   */
   async waitUntil(ts: number, label: string, onTick: (message: string) => void = console.log): Promise<number> {
     let now = await this.sync();
     let lastReport = 0;
+    let failures = 0;
     while (now < ts) {
       if (Date.now() - lastReport >= 30_000 || ts - now <= 5) {
         onTick(`waiting for ${label}: ${ts - now}s left`);
         lastReport = Date.now();
       }
       await sleep(Math.min(Math.max((ts - now) * 1000, 1000), 5_000));
-      now = await this.sync();
+      try {
+        now = await this.sync();
+        failures = 0;
+      } catch (error) {
+        if (++failures >= 5) throw error;
+        onTick(`waiting for ${label}: clock sync failed (${mask((error as Error).message)}), counting on the local clock`);
+        now = this.now();
+      }
     }
     return now;
   }
