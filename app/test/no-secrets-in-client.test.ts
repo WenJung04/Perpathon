@@ -31,3 +31,16 @@ describe("client code", () => {
     expect(text).not.toMatch(/PYTH_API_KEY|HELIUS_RPC_URL|NEXT_PUBLIC_PYTH|NEXT_PUBLIC_HELIUS/);
   });
 });
+
+// The modules that hold secrets, or only make sense on the server, refuse to be bundled for the browser.
+describe("server modules", () => {
+  const server = walk(path.join(ROOT, "lib", "server")).map((f) => path.relative(ROOT, f));
+
+  it("finds the server sources", () => {
+    expect(server).toContain(path.join("lib", "server", "pyth.ts"));
+  });
+
+  it.each(server)("%s imports server-only", (file) => {
+    expect(readFileSync(path.join(ROOT, file), "utf8")).toMatch(/^import "server-only";$/m);
+  });
+});
