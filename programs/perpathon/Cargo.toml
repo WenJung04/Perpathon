@@ -26,10 +26,20 @@ custom-panic = []
 anchor-lang = "1.1.2"
 anchor-spl = { version = "1.2.2", default-features = false, features = ["associated_token", "token", "solana-v3"] }
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
-pyth-solana-receiver-sdk = "2.0.0"
+# Pyth Pro (formerly Lazer): the CPI client of its verifier program, and the
+# payload format of its signed price messages. 0.10.0 is the last contract
+# release on anchor-lang's `solana-v3` cohort, which this program's other
+# dependencies use (0.11 asks for `solana-v4`, and anchor-lang 1.2 refuses
+# both at once); the protocol version is the one 0.10.0 depends on.
+pyth-lazer-solana-contract = { version = "=0.10.0", features = ["cpi"] }
+pyth-lazer-protocol = "=0.46.0"
+# Reads the index of the executing instruction (to find the ed25519 verify
+# instruction before it); anchor-lang 1.x does not re-export it.
+solana-instructions-sysvar = "3.0.1"
 
 [dev-dependencies]
-litesvm = "0.16"
+# `precompiles` runs the ed25519 signature-verify program, as the cluster does.
+litesvm = { version = "0.16", features = ["precompiles"] }
 litesvm-token = "0.16"
 solana-compute-budget-interface = "3.0.0"
 solana-account = "4"
@@ -38,6 +48,9 @@ solana-transaction = "4"
 solana-transaction-error = "3"
 solana-signer = "3.0.0"
 solana-keypair = "3.0.1"
+byteorder = "1"
+hex = "0.4"
+serde_json = "1"
 
 
 [lints.rust]

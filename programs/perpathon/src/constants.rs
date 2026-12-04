@@ -16,8 +16,6 @@ pub const MIN_TRADE_NOTIONAL_E6: i64 = 100_000_000;
 /// Notional a player must trade within a stage to count as active at its
 /// checkpoint (and escape the idle cut): 10,000 chips, 1x the starting stack.
 pub const ACTIVE_STAGE_NOTIONAL_E6: u64 = 10_000_000_000;
-/// Oldest acceptable oracle publish time, in seconds.
-pub const MAX_PRICE_AGE_SECS: i64 = 60;
 /// Player slots `0..MAX_FEATURED` may get a spectator market.
 pub const MAX_FEATURED: u8 = 8;
 /// pm-AMM's minimum market duration: `initialize_market` requires `end_ts >
@@ -58,82 +56,56 @@ pub const MARKET_SOL: u8 = 0;
 pub const MARKET_BTC: u8 = 1;
 pub const MARKET_ETH: u8 = 2;
 
-/// Pyth price feed IDs, indexed by market. SOL/USD is
-/// `0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d`.
-pub const SOL_USD_FEED_ID: [u8; 32] = [
-    0xef, 0x0d, 0x8b, 0x6f, 0xda, 0x2c, 0xeb, 0xa4, 0x1d, 0xa1, 0x5d, 0x40, 0x95, 0xd1, 0xda, 0x39,
-    0x2a, 0x0d, 0x2f, 0x8e, 0xd0, 0xc6, 0xc7, 0xbc, 0x0f, 0x4c, 0xfa, 0xc8, 0xc2, 0x80, 0xb5, 0x6d,
-];
-/// BTC/USD: `0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43`.
-pub const BTC_USD_FEED_ID: [u8; 32] = [
-    0xe6, 0x2d, 0xf6, 0xc8, 0xb4, 0xa8, 0x5f, 0xe1, 0xa6, 0x7d, 0xb4, 0x4d, 0xc1, 0x2d, 0xe5, 0xdb,
-    0x33, 0x0f, 0x7a, 0xc6, 0x6b, 0x72, 0xdc, 0x65, 0x8a, 0xfe, 0xdf, 0x0f, 0x4a, 0x41, 0x5b, 0x43,
-];
-/// ETH/USD: `0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace`.
-pub const ETH_USD_FEED_ID: [u8; 32] = [
-    0xff, 0x61, 0x49, 0x1a, 0x93, 0x11, 0x12, 0xdd, 0xf1, 0xbd, 0x81, 0x47, 0xcd, 0x1b, 0x64, 0x13,
-    0x75, 0xf7, 0x9f, 0x58, 0x25, 0x12, 0x6d, 0x66, 0x54, 0x80, 0x87, 0x46, 0x34, 0xfd, 0x0a, 0xce,
-];
+/// Pyth Pro (formerly Pyth Lazer) verifier program. Same address on mainnet,
+/// devnet and testnet. Its `verify_message` checks an ed25519 signature,
+/// verified by the ed25519 program earlier in the same transaction, against
+/// the trusted signers in its storage account.
+pub const PYTH_PRO_PROGRAM_ID: Pubkey = pubkey!("pytd2yyk641x7ak7mkaasSJVXh6YYZnC7wTmtgAyxPt");
+/// The Pro program's storage: its PDA `["storage"]`, holding the trusted
+/// signers and the treasury that collects the verification fee.
+pub const PYTH_PRO_STORAGE: Pubkey = pubkey!("3rdJbqfnagQ4yx9HXJViD4zc4xpiSqmFsKpPuSCQVyQL");
+/// The treasury named by the storage account on devnet (`verify_message`
+/// checks it with `has_one = treasury`). Network-specific: mainnet's storage
+/// names `Gx4MBPb1vqZLJajZmsKLg8fGw9ErhoKsR8LeKcCKFyak` instead.
+pub const PYTH_PRO_TREASURY: Pubkey = pubkey!("opsLibxVY7Vz5eYMmSfX8cLFCFVYTtH6fr6MiifMpA7");
 
-/// The Pyth push oracle. It keeps one `PriceUpdateV2` account per feed and
-/// shard, at its PDA `[shard_id_le, feed_id]`, owned by the Pyth Receiver.
-/// Updates only move forward in time and anyone can push one.
-pub const PYTH_PUSH_ORACLE_ID: Pubkey = pubkey!("pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT");
-/// The push-oracle shard whose feed accounts the program reads.
-pub const PRICE_FEED_SHARD_ID: u16 = 0;
+/// Pyth Pro price feed IDs, indexed by market: SOL/USD 6, BTC/USD 1,
+/// ETH/USD 2.
+pub const PRO_FEED_IDS: [u32; NUM_MARKETS] = [6, 1, 2];
 
-/// The only price accounts `trade`, `liquidate` and `run_checkpoint` accept:
-/// the shard-0 push-oracle feed accounts of SOL/USD, BTC/USD and ETH/USD
-/// (PDAs of `PYTH_PUSH_ORACLE_ID`, recomputed in the tests below). Pinning
-/// them means nobody can choose which update in the age window marks them.
-pub const SOL_PRICE_FEED: Pubkey = pubkey!("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
-pub const BTC_PRICE_FEED: Pubkey = pubkey!("4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo");
-pub const ETH_PRICE_FEED: Pubkey = pubkey!("42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC");
+/// Oldest acceptable Pro price: its timestamp may be at most 10 s before the
+/// cluster clock, in microseconds.
+pub const MAX_PRO_PRICE_AGE_US: i64 = 10_000_000;
+/// The cluster clock can lag real time (Pro timestamps are real time), so a
+/// timestamp may be up to 5 s ahead of it, in microseconds.
+pub const MAX_PRO_PRICE_LEAD_US: i64 = 5_000_000;
+/// A league only moves forward in price time: a message more than 2 s older
+/// than the newest one it has used is refused. The grace lets two
+/// near-simultaneous transactions both land.
+pub const PRICE_REORDER_GRACE_US: i64 = 2_000_000;
 
 #[cfg(test)]
 mod tests {
-    use pyth_solana_receiver_sdk::price_update::get_feed_id_from_hex;
-
     use super::*;
 
-    /// The push oracle's PDA of `feed_id` on `PRICE_FEED_SHARD_ID`.
-    fn push_feed_address(feed_id: &[u8; 32]) -> Pubkey {
-        Pubkey::find_program_address(
-            &[&PRICE_FEED_SHARD_ID.to_le_bytes(), feed_id],
-            &PYTH_PUSH_ORACLE_ID,
-        )
-        .0
-    }
-
     #[test]
-    fn price_feed_accounts_are_the_push_oracle_pdas() {
+    fn pyth_pro_accounts_match_the_crate() {
+        assert_eq!(PYTH_PRO_PROGRAM_ID, pyth_lazer_solana_contract::ID);
+        assert_eq!(PYTH_PRO_STORAGE, pyth_lazer_solana_contract::STORAGE_ID);
         assert_eq!(
-            PYTH_PUSH_ORACLE_ID,
-            pyth_solana_receiver_sdk::PYTH_PUSH_ORACLE_ID
+            Pubkey::find_program_address(
+                &[pyth_lazer_solana_contract::STORAGE_SEED],
+                &PYTH_PRO_PROGRAM_ID
+            )
+            .0,
+            PYTH_PRO_STORAGE
         );
-        assert_eq!(push_feed_address(&SOL_USD_FEED_ID), SOL_PRICE_FEED);
-        assert_eq!(push_feed_address(&BTC_USD_FEED_ID), BTC_PRICE_FEED);
-        assert_eq!(push_feed_address(&ETH_USD_FEED_ID), ETH_PRICE_FEED);
     }
 
     #[test]
-    fn feed_ids_match_the_published_hex() {
-        let published = [
-            (
-                SOL_USD_FEED_ID,
-                "0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
-            ),
-            (
-                BTC_USD_FEED_ID,
-                "0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
-            ),
-            (
-                ETH_USD_FEED_ID,
-                "0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
-            ),
-        ];
-        for (feed_id, hex) in published {
-            assert_eq!(feed_id, get_feed_id_from_hex(hex).unwrap(), "{hex}");
-        }
+    fn pro_feed_ids_are_distinct() {
+        assert_ne!(PRO_FEED_IDS[0], PRO_FEED_IDS[1]);
+        assert_ne!(PRO_FEED_IDS[0], PRO_FEED_IDS[2]);
+        assert_ne!(PRO_FEED_IDS[1], PRO_FEED_IDS[2]);
     }
 }

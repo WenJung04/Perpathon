@@ -41,21 +41,33 @@ pub mod perpathon {
     /// least `MIN_TRADE_NOTIONAL_E6` of notional and the player stays within
     /// the league's maximum leverage. The fill counts towards the player's
     /// traded notional for the stage.
-    pub fn trade(ctx: Context<Trade>, market_index: u8, size_delta: i64) -> Result<()> {
-        instructions::trade::handle_trade(ctx, market_index, size_delta)
+    ///
+    /// `price_message` is a Pyth Pro update (`solana` format) for SOL, BTC
+    /// and ETH. The instruction just before this one must be the ed25519
+    /// program's verification of it, in place in this instruction's data
+    /// (see `price.rs`). The player pays the Pro fee.
+    pub fn trade(
+        ctx: Context<Trade>,
+        market_index: u8,
+        size_delta: i64,
+        price_message: Vec<u8>,
+    ) -> Result<()> {
+        instructions::trade::handle_trade(ctx, market_index, size_delta, price_message)
     }
 
     /// Permissionless: eliminates a player whose equity is below the
-    /// maintenance margin at the current Pyth marks.
-    pub fn liquidate(ctx: Context<Liquidate>, slot: u8) -> Result<()> {
-        instructions::liquidate::handle_liquidate(ctx, slot)
+    /// maintenance margin at the current Pyth marks. `price_message` as in
+    /// `trade`; the cranker pays the Pro fee.
+    pub fn liquidate(ctx: Context<Liquidate>, slot: u8, price_message: Vec<u8>) -> Result<()> {
+        instructions::liquidate::handle_liquidate(ctx, slot, price_message)
     }
 
     /// Permissionless: once a stage is over, liquidates players below
     /// maintenance margin, cuts the idle and the bottom of the active, and
     /// starts the next stage. The last checkpoint finishes the league.
-    pub fn run_checkpoint(ctx: Context<RunCheckpoint>) -> Result<()> {
-        instructions::run_checkpoint::handle_run_checkpoint(ctx)
+    /// `price_message` as in `trade`; the cranker pays the Pro fee.
+    pub fn run_checkpoint(ctx: Context<RunCheckpoint>, price_message: Vec<u8>) -> Result<()> {
+        instructions::run_checkpoint::handle_run_checkpoint(ctx, price_message)
     }
 
     /// Pays the signer their share of a finished league's pot, or refunds

@@ -1,10 +1,13 @@
 //! Shared LiteSVM harness for the perpathon integration tests.
 //!
-//! `TestEnv::new()` boots a SVM with perpathon, pm-AMM and Metaplex Token
-//! Metadata deployed, the mUSDC mint recreated at its devnet address, and the
-//! clock set to a realistic date. Each test file declares `mod common;` and
-//! only uses part of this API, hence the `dead_code` allowance. litesvm's
-//! failure type is large, hence `result_large_err`.
+//! `TestEnv::new()` boots a SVM with perpathon, pm-AMM, Metaplex Token
+//! Metadata and the Pyth Pro verifier deployed (dumped from devnet), the Pro
+//! storage and treasury loaded from devnet dumps, a test key added to the
+//! storage's trusted signers, the mUSDC mint recreated at its devnet address,
+//! and the clock set to a realistic date. The ed25519 precompile runs as on
+//! the cluster. Each test file declares `mod common;` and only uses part of
+//! this API, hence the `dead_code` allowance. litesvm's failure type is large,
+//! hence `result_large_err`.
 #![allow(dead_code, clippy::result_large_err)]
 
 use {
@@ -20,6 +23,7 @@ use {
         ToAccountMetas,
     },
     anchor_spl::associated_token::{self, get_associated_token_address},
+    byteorder::LE,
     litesvm::{
         types::{FailedTransactionMetadata, TransactionMetadata},
         LiteSVM,
@@ -27,9 +31,8 @@ use {
     litesvm_token::{get_spl_account, spl_token, CreateAssociatedTokenAccount, MintTo},
     perpathon::{
         constants::{
-            BTC_PRICE_FEED, BTC_USD_FEED_ID, ETH_PRICE_FEED, ETH_USD_FEED_ID, LEAGUE_SEED,
-            MARKET_AUTH_SEED, MARKET_BTC, MARKET_ETH, MARKET_SOL, NUM_MARKETS, SOL_PRICE_FEED,
-            SOL_USD_FEED_ID,
+            LEAGUE_SEED, MARKET_AUTH_SEED, NUM_MARKETS, PRO_FEED_IDS, PYTH_PRO_PROGRAM_ID,
+            PYTH_PRO_STORAGE, PYTH_PRO_TREASURY,
         },
         errors::PerpathonError,
         pm_amm::{
@@ -39,8 +42,14 @@ use {
         state::League,
         CreateLeagueParams,
     },
-    pyth_solana_receiver_sdk::price_update::{
-        FeedId, PriceFeedMessage, PriceUpdateV2, VerificationLevel,
+    pyth_lazer_protocol::{
+        message::SolanaMessage,
+        payload::{PayloadData, PayloadFeedData, PayloadPropertyValue},
+        time::TimestampUs,
+        ChannelId, Price, PriceFeedId,
+    },
+    pyth_lazer_solana_contract::{
+        ed25519_program_args, Ed25519SignatureOffsets, Storage, TrustedSignerInfo,
     },
     solana_account::Account,
     solana_compute_budget_interface::ComputeBudgetInstruction,
@@ -49,7 +58,7 @@ use {
     solana_signer::Signer,
     solana_transaction::versioned::VersionedTransaction,
     solana_transaction_error::TransactionError,
-    std::{fmt::Debug, mem::size_of, path::PathBuf, sync::Arc},
+    std::{fmt::Debug, mem::size_of, path::PathBuf, str::FromStr, sync::Arc},
 };
 
 /// Devnet mUSDC (6 decimals). Recreated locally at the same address.
@@ -66,16 +75,32 @@ pub const START_CLOCK_UNIX_TS: i64 = 1_796_342_400;
 /// with the same creator.
 pub const DEFAULT_LEAGUE_ID: u64 = 1;
 
-/// The Pyth Solana Receiver program (`rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`),
-/// owner of every `PriceUpdateV2` account. Neither it nor the push oracle is
-/// deployed in the SVM: price accounts are written directly.
-pub const PYTH_RECEIVER_ID: Pubkey = pyth_solana_receiver_sdk::ID;
+/// The ed25519 signature-verify precompile.
+pub const ED25519_PROGRAM_ID: Pubkey = pubkey!("Ed25519SigVerify111111111111111111111111111");
+/// The instructions sysvar.
+pub const INSTRUCTIONS_SYSVAR_ID: Pubkey = pubkey!("Sysvar1nstructions1111111111111111111111111");
 
 /// `TestEnv::new` starts every market at these prices (SOL, BTC, ETH), in USD.
 pub const DEFAULT_PRICES_USD: [i64; NUM_MARKETS] = [100, 100_000, 4_000];
 
-/// Pyth's exponent for the test prices; the raw price is `price_e6 * 100`.
-const TEST_PRICE_EXPONENT: i32 = -8;
+/// Pyth Pro's exponent for the test prices, as on the real feeds; the raw
+/// price is `price_e6 * 100`.
+const TEST_PRICE_EXPONENT: i16 = -8;
+/// The Pro channel of the test messages (`fixed_rate@200ms`, as in the fixture).
+const TEST_CHANNEL: u8 = 3;
+/// Expiry of the test signer in the test storage: 10 years after the start
+/// clock.
+pub const TEST_SIGNER_EXPIRES_AT: i64 = START_CLOCK_UNIX_TS + 10 * 365 * 24 * 60 * 60;
+const MICROS_PER_SEC: i64 = 1_000_000;
+
+/// What the next signed Pyth Pro price message says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quote {
+    /// SOL, BTC and ETH in USD e6. Zero is sent as an absent price.
+    pub prices_e6: [i64; NUM_MARKETS],
+    /// The message timestamp, in microseconds.
+    pub timestamp_us: i64,
+}
 
 /// Compute-unit limit for transactions that run pm-AMM. Measured: creating a
 /// spectator market about 150k CU, a swap about 197k (at the edge of the 200k
@@ -144,6 +169,12 @@ pub struct TestEnv {
     pub creator: Arc<Keypair>,
     /// Mint authority of mUSDC in this SVM.
     pub musdc_authority: Keypair,
+    /// The ed25519 key the test Pro storage trusts: it signs every price
+    /// message the helpers send.
+    pub price_signer: Keypair,
+    /// What the next price message says: `set_price` and `set_default_prices`
+    /// change it, and `trade`, `liquidate` and `run_checkpoint` sign it.
+    pub quote: Quote,
 }
 
 impl TestEnv {
@@ -160,6 +191,18 @@ impl TestEnv {
         svm.add_program_from_file(pm_amm::ID, fixture("pm_amm.so"))
             .unwrap();
         svm.add_program_from_file(TOKEN_METADATA_ID, fixture("mpl_token_metadata.so"))
+            .unwrap();
+        svm.add_program_from_file(PYTH_PRO_PROGRAM_ID, fixture("pyth_pro.so"))
+            .unwrap();
+        // The devnet storage (its real trusted signers kept) plus the test
+        // signer, and the treasury it names.
+        let price_signer = Keypair::new();
+        svm.set_account(
+            PYTH_PRO_STORAGE,
+            pro_storage_trusting(&[(price_signer.pubkey(), TEST_SIGNER_EXPIRES_AT)]),
+        )
+        .unwrap();
+        svm.set_account(PYTH_PRO_TREASURY, account_fixture("pyth_pro_treasury.json"))
             .unwrap();
 
         // mUSDC at its real devnet address, with a test keypair as mint authority.
@@ -200,6 +243,11 @@ impl TestEnv {
             payer,
             creator: Arc::new(creator),
             musdc_authority,
+            price_signer,
+            quote: Quote {
+                prices_e6: [0; NUM_MARKETS],
+                timestamp_us: 0,
+            },
         };
         env.set_default_prices();
         env
@@ -366,16 +414,18 @@ impl TestEnv {
         self.send(&[ix], &[])
     }
 
-    /// Publishes the price of `market` (USD x 1e6) at the market's pinned
-    /// push-oracle feed account, as a fully verified update: exponent -8,
-    /// tiny confidence, posted in the current slot.
+    /// Pyth Pro publishes `market` at `price_e6` (USD x 1e6) as of
+    /// `publish_ts`: the next price message carries it. One message carries
+    /// all three markets and one timestamp, so this also re-dates the other
+    /// two markets' prices to `publish_ts`.
     pub fn set_price(&mut self, market: u8, price_e6: i64, publish_ts: i64) {
-        self.set_price_account(
-            price_address(market),
-            feed_id_of(market),
-            price_e6,
-            publish_ts,
-        );
+        self.quote.prices_e6[usize::from(market)] = price_e6;
+        self.quote.timestamp_us = publish_ts * MICROS_PER_SEC;
+    }
+
+    /// Re-dates the next price message to `timestamp_us` (microseconds).
+    pub fn set_price_timestamp_us(&mut self, timestamp_us: i64) {
+        self.quote.timestamp_us = timestamp_us;
     }
 
     /// Resets all three markets to `DEFAULT_PRICES_USD`, published now.
@@ -386,44 +436,28 @@ impl TestEnv {
         }
     }
 
-    /// Lower-level `set_price`: a fully verified price update for an arbitrary
-    /// `feed_id`, at an arbitrary `address`.
-    pub fn set_price_account(
-        &mut self,
-        address: Pubkey,
-        feed_id: FeedId,
-        price_e6: i64,
-        publish_ts: i64,
-    ) {
-        let slot = self.svm.get_sysvar::<Clock>().slot;
-        let update = price_update(feed_id, price_e6, publish_ts, slot);
-        self.write_price_update(address, PYTH_RECEIVER_ID, &update);
+    /// The next price message: `self.quote`, signed by the trusted test key.
+    pub fn price_message(&self) -> Vec<u8> {
+        sign_pro_message(&self.price_signer, &pro_payload(&self.quote))
     }
 
-    /// Lowest level: writes `update` (with its Anchor discriminator) to
-    /// `address`, owned by `owner`. Lets a test forge an unverified update or
-    /// a price account owned by the wrong program.
-    pub fn write_price_update(&mut self, address: Pubkey, owner: Pubkey, update: &PriceUpdateV2) {
-        let mut data = Vec::with_capacity(PriceUpdateV2::LEN);
-        update
-            .try_serialize(&mut data)
-            .expect("serialize price update");
-        self.svm
-            .set_account(
-                address,
-                Account {
-                    lamports: self.svm.minimum_balance_for_rent_exemption(data.len()),
-                    data,
-                    owner,
-                    executable: false,
-                    rent_epoch: 0,
-                },
-            )
-            .unwrap();
+    /// `prefix`, then the ed25519 verification of `message` inside
+    /// `program_ix`, then `program_ix`: the layout the program expects (the
+    /// verify instruction immediately before it).
+    pub fn priced_ixs(
+        prefix: Vec<Instruction>,
+        program_ix: Instruction,
+        message: &[u8],
+    ) -> Vec<Instruction> {
+        let index = u16::try_from(prefix.len() + 1).unwrap();
+        let mut ixs = prefix;
+        ixs.push(ed25519_ix_for(&program_ix, message, index));
+        ixs.push(program_ix);
+        ixs
     }
 
-    /// `player` trades `size_delta` (base asset, e6, signed) of `market`
-    /// against the default price accounts.
+    /// `player` trades `size_delta` (base asset, e6, signed) of `market` at
+    /// the current quote.
     pub fn trade(
         &mut self,
         player: &Keypair,
@@ -442,38 +476,32 @@ impl TestEnv {
         market: u8,
         size_delta: i64,
     ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
-        self.try_trade_with_prices(player, league, market, size_delta, price_addresses())
+        let message = self.price_message();
+        self.try_trade_with_message(player, league, market, size_delta, message)
     }
 
-    /// `try_trade` with explicit `[sol, btc, eth]` price accounts.
-    pub fn try_trade_with_prices(
+    /// `try_trade` with an explicit price message, verified by a well-formed
+    /// ed25519 instruction just before the trade.
+    pub fn try_trade_with_message(
         &mut self,
         player: &Keypair,
         league: Pubkey,
         market: u8,
         size_delta: i64,
-        [sol_price, btc_price, eth_price]: [Pubkey; NUM_MARKETS],
+        message: Vec<u8>,
     ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
-        let ix = Instruction::new_with_bytes(
-            perpathon::ID,
-            &perpathon::instruction::Trade {
-                market_index: market,
-                size_delta,
-            }
-            .data(),
-            perpathon::accounts::Trade {
-                player: player.pubkey(),
-                league,
-                sol_price,
-                btc_price,
-                eth_price,
-            }
-            .to_account_metas(None),
+        let ix = trade_ix(
+            &player.pubkey(),
+            league,
+            market,
+            size_delta,
+            message.clone(),
         );
-        self.send(&[ix], &[player])
+        self.send(&Self::priced_ixs(vec![], ix, &message), &[player])
     }
 
-    /// Permissionless: the fee payer cranks the liquidation of league slot `slot`.
+    /// Permissionless: the fee payer cranks the liquidation of league slot
+    /// `slot` at the current quote.
     pub fn liquidate(&mut self, league: Pubkey, slot: u8) -> TransactionMetadata {
         self.try_liquidate(league, slot)
             .unwrap_or_else(|e| panic!("liquidate failed: {:?}\n{}", e.err, e.meta.pretty_logs()))
@@ -484,32 +512,23 @@ impl TestEnv {
         league: Pubkey,
         slot: u8,
     ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
-        self.try_liquidate_with_prices(league, slot, price_addresses())
+        let message = self.price_message();
+        self.try_liquidate_with_message(league, slot, message)
     }
 
-    /// `try_liquidate` with explicit `[sol, btc, eth]` price accounts.
-    pub fn try_liquidate_with_prices(
+    /// `try_liquidate` with an explicit price message.
+    pub fn try_liquidate_with_message(
         &mut self,
         league: Pubkey,
         slot: u8,
-        [sol_price, btc_price, eth_price]: [Pubkey; NUM_MARKETS],
+        message: Vec<u8>,
     ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
-        let ix = Instruction::new_with_bytes(
-            perpathon::ID,
-            &perpathon::instruction::Liquidate { slot }.data(),
-            perpathon::accounts::Liquidate {
-                cranker: self.payer.pubkey(),
-                league,
-                sol_price,
-                btc_price,
-                eth_price,
-            }
-            .to_account_metas(None),
-        );
-        self.send(&[ix], &[])
+        let ix = liquidate_ix(&self.payer.pubkey(), league, slot, message.clone());
+        self.send(&Self::priced_ixs(vec![], ix, &message), &[])
     }
 
-    /// Permissionless: the fee payer cranks the next checkpoint.
+    /// Permissionless: the fee payer cranks the next checkpoint at the
+    /// current quote.
     pub fn run_checkpoint(&mut self, league: Pubkey) -> TransactionMetadata {
         self.try_run_checkpoint(league).unwrap_or_else(|e| {
             panic!(
@@ -524,42 +543,20 @@ impl TestEnv {
         &mut self,
         league: Pubkey,
     ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
-        self.try_run_checkpoint_with_prices(league, price_addresses())
+        let message = self.price_message();
+        self.try_run_checkpoint_with(league, vec![], message)
     }
 
-    /// `try_run_checkpoint` with explicit `[sol, btc, eth]` price accounts.
-    pub fn try_run_checkpoint_with_prices(
+    /// `try_run_checkpoint` with an explicit price message, after the
+    /// `prefix` instructions (e.g. a compute budget instruction).
+    pub fn try_run_checkpoint_with(
         &mut self,
         league: Pubkey,
-        prices: [Pubkey; NUM_MARKETS],
+        prefix: Vec<Instruction>,
+        message: Vec<u8>,
     ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
-        let ix = self.run_checkpoint_ix_with_prices(league, prices);
-        self.send(&[ix], &[])
-    }
-
-    /// The bare `run_checkpoint` instruction, for tests that add a compute
-    /// budget instruction in front of it.
-    pub fn run_checkpoint_ix(&self, league: Pubkey) -> Instruction {
-        self.run_checkpoint_ix_with_prices(league, price_addresses())
-    }
-
-    fn run_checkpoint_ix_with_prices(
-        &self,
-        league: Pubkey,
-        [sol_price, btc_price, eth_price]: [Pubkey; NUM_MARKETS],
-    ) -> Instruction {
-        Instruction::new_with_bytes(
-            perpathon::ID,
-            &perpathon::instruction::RunCheckpoint {}.data(),
-            perpathon::accounts::RunCheckpoint {
-                cranker: self.payer.pubkey(),
-                league,
-                sol_price,
-                btc_price,
-                eth_price,
-            }
-            .to_account_metas(None),
-        )
+        let ix = run_checkpoint_ix(&self.payer.pubkey(), league, message.clone());
+        self.send(&Self::priced_ixs(prefix, ix, &message), &[])
     }
 
     /// `player` takes their payout (or refund) into their mUSDC ATA.
@@ -1011,7 +1008,7 @@ impl TestEnv {
     }
 }
 
-fn fixture(name: &str) -> PathBuf {
+pub fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures")
         .join(name)
@@ -1043,56 +1040,257 @@ pub fn musdc_ata(owner: &Pubkey) -> Pubkey {
     get_associated_token_address(owner, &MUSDC)
 }
 
-/// `market`'s price account: the pinned Pyth push-oracle feed account, the
-/// only one the program accepts.
-pub fn price_address(market: u8) -> Pubkey {
-    match market {
-        MARKET_SOL => SOL_PRICE_FEED,
-        MARKET_BTC => BTC_PRICE_FEED,
-        MARKET_ETH => ETH_PRICE_FEED,
-        _ => panic!("no such market {market}"),
+/// The Pyth Pro accounts of `trade`, `liquidate` and `run_checkpoint`, in
+/// their order: program, storage, treasury, instructions sysvar, system
+/// program.
+pub const PRO_ACCOUNTS: [Pubkey; 5] = [
+    PYTH_PRO_PROGRAM_ID,
+    PYTH_PRO_STORAGE,
+    PYTH_PRO_TREASURY,
+    INSTRUCTIONS_SYSVAR_ID,
+    system_program::ID,
+];
+
+/// The `trade` instruction (no ed25519 instruction: see `TestEnv::priced_ixs`).
+pub fn trade_ix(
+    player: &Pubkey,
+    league: Pubkey,
+    market: u8,
+    size_delta: i64,
+    price_message: Vec<u8>,
+) -> Instruction {
+    let [pyth_pro_program, pyth_pro_storage, pyth_pro_treasury, instructions_sysvar, system_program] =
+        PRO_ACCOUNTS;
+    Instruction::new_with_bytes(
+        perpathon::ID,
+        &perpathon::instruction::Trade {
+            market_index: market,
+            size_delta,
+            price_message,
+        }
+        .data(),
+        perpathon::accounts::Trade {
+            player: *player,
+            league,
+            pyth_pro_program,
+            pyth_pro_storage,
+            pyth_pro_treasury,
+            instructions_sysvar,
+            system_program,
+        }
+        .to_account_metas(None),
+    )
+}
+
+/// The `liquidate` instruction, cranked by `cranker`.
+pub fn liquidate_ix(
+    cranker: &Pubkey,
+    league: Pubkey,
+    slot: u8,
+    price_message: Vec<u8>,
+) -> Instruction {
+    let [pyth_pro_program, pyth_pro_storage, pyth_pro_treasury, instructions_sysvar, system_program] =
+        PRO_ACCOUNTS;
+    Instruction::new_with_bytes(
+        perpathon::ID,
+        &perpathon::instruction::Liquidate {
+            slot,
+            price_message,
+        }
+        .data(),
+        perpathon::accounts::Liquidate {
+            cranker: *cranker,
+            league,
+            pyth_pro_program,
+            pyth_pro_storage,
+            pyth_pro_treasury,
+            instructions_sysvar,
+            system_program,
+        }
+        .to_account_metas(None),
+    )
+}
+
+/// The `run_checkpoint` instruction, cranked by `cranker`.
+pub fn run_checkpoint_ix(cranker: &Pubkey, league: Pubkey, price_message: Vec<u8>) -> Instruction {
+    let [pyth_pro_program, pyth_pro_storage, pyth_pro_treasury, instructions_sysvar, system_program] =
+        PRO_ACCOUNTS;
+    Instruction::new_with_bytes(
+        perpathon::ID,
+        &perpathon::instruction::RunCheckpoint { price_message }.data(),
+        perpathon::accounts::RunCheckpoint {
+            cranker: *cranker,
+            league,
+            pyth_pro_program,
+            pyth_pro_storage,
+            pyth_pro_treasury,
+            instructions_sysvar,
+            system_program,
+        }
+        .to_account_metas(None),
+    )
+}
+
+/// The ed25519 program instruction verifying the Pro `message` that starts
+/// `message_offset` bytes into the data of transaction instruction
+/// `instruction_index` (signature, public key and payload all point there),
+/// built with the Pro crate's own helpers.
+pub fn ed25519_ix(message: &[u8], instruction_index: u16, message_offset: u16) -> Instruction {
+    Instruction {
+        program_id: ED25519_PROGRAM_ID,
+        accounts: vec![],
+        data: ed25519_program_args(&[Ed25519SignatureOffsets::new(
+            message,
+            instruction_index,
+            message_offset,
+        )]),
     }
 }
 
-/// `[sol, btc, eth]` price account addresses, the order `trade` and
-/// `liquidate` take them in.
-pub fn price_addresses() -> [Pubkey; NUM_MARKETS] {
-    [MARKET_SOL, MARKET_BTC, MARKET_ETH].map(price_address)
+/// `ed25519_ix` for `message` as the last bytes of `program_ix`'s data (where
+/// a trailing `price_message: Vec<u8>` argument puts it), with `program_ix`
+/// at transaction index `instruction_index`.
+pub fn ed25519_ix_for(
+    program_ix: &Instruction,
+    message: &[u8],
+    instruction_index: u16,
+) -> Instruction {
+    assert!(
+        program_ix.data.ends_with(message),
+        "the message is not at the end of the instruction data"
+    );
+    let offset = u16::try_from(program_ix.data.len() - message.len()).unwrap();
+    ed25519_ix(message, instruction_index, offset)
 }
 
-/// The Pyth feed ID of `market`'s USD price.
-pub fn feed_id_of(market: u8) -> FeedId {
-    match market {
-        MARKET_SOL => SOL_USD_FEED_ID,
-        MARKET_BTC => BTC_USD_FEED_ID,
-        MARKET_ETH => ETH_USD_FEED_ID,
-        _ => panic!("no such market {market}"),
+/// The Pro feed of `market` at `price_e6` (raw price `price_e6 * 100`,
+/// exponent -8; 0 is sent as an absent price), with properties price then
+/// exponent, as `/v1/latest_price` returns them.
+pub fn pro_feed(feed_id: u32, price_e6: i64) -> PayloadFeedData {
+    PayloadFeedData {
+        feed_id: PriceFeedId(feed_id),
+        properties: vec![
+            PayloadPropertyValue::Price(Price::from_mantissa(price_e6 * 100).ok()),
+            PayloadPropertyValue::Exponent(TEST_PRICE_EXPONENT),
+        ],
     }
 }
 
-/// A fully verified update with exponent -8 and a small confidence interval.
-pub fn price_update(
-    feed_id: FeedId,
-    price_e6: i64,
-    publish_ts: i64,
-    posted_slot: u64,
-) -> PriceUpdateV2 {
-    let raw_price = price_e6 * 100;
-    PriceUpdateV2 {
-        write_authority: Pubkey::default(),
-        verification_level: VerificationLevel::Full,
-        price_message: PriceFeedMessage {
-            feed_id,
-            price: raw_price,
-            conf: 1_000,
-            exponent: TEST_PRICE_EXPONENT,
-            publish_time: publish_ts,
-            prev_publish_time: publish_ts - 1,
-            ema_price: raw_price,
-            ema_conf: 1_000,
-        },
-        posted_slot,
+/// The payload of `quote`: feeds 6, 1 and 2 (SOL, BTC, ETH).
+pub fn pro_payload(quote: &Quote) -> Vec<u8> {
+    let feeds = PRO_FEED_IDS
+        .iter()
+        .zip(quote.prices_e6)
+        .map(|(id, price_e6)| pro_feed(*id, price_e6))
+        .collect();
+    pro_payload_with_feeds(feeds, quote.timestamp_us)
+}
+
+/// A payload carrying exactly `feeds`, timestamped `timestamp_us`, serialised
+/// little-endian by the Pro protocol crate.
+pub fn pro_payload_with_feeds(feeds: Vec<PayloadFeedData>, timestamp_us: i64) -> Vec<u8> {
+    let payload = PayloadData {
+        timestamp_us: TimestampUs::from_micros(u64::try_from(timestamp_us).unwrap()),
+        channel_id: ChannelId(TEST_CHANNEL),
+        feeds,
+    };
+    let mut bytes = Vec::new();
+    payload.serialize::<LE>(&mut bytes).unwrap();
+    bytes
+}
+
+/// A Pro message in the `solana` format: `payload` signed by `signer`.
+pub fn sign_pro_message(signer: &Keypair, payload: &[u8]) -> Vec<u8> {
+    let signature = signer.sign_message(payload);
+    let mut message = Vec::new();
+    SolanaMessage {
+        payload: payload.to_vec(),
+        signature: signature.as_ref().try_into().unwrap(),
+        public_key: signer.pubkey().to_bytes(),
     }
+    .serialize(&mut message)
+    .unwrap();
+    message
+}
+
+/// Bytes of a `solana`-format message before the payload: magic (4),
+/// signature (64), public key (32) and payload size (2).
+pub const PRO_MESSAGE_HEADER_LEN: usize = 4 + 64 + 32 + 2;
+
+/// A real Pyth Pro message (`tests/fixtures/pyth_pro_message.json`, fetched
+/// from `/v1/latest_price` on devnet's Pro key): its `solana` bytes, its
+/// timestamp in microseconds, and Pyth's own parse of its prices as `(feed
+/// id, raw price, exponent)`.
+pub struct RealProMessage {
+    pub message: Vec<u8>,
+    pub timestamp_us: i64,
+    pub prices: Vec<(u32, i64, i16)>,
+}
+
+pub fn real_pro_message() -> RealProMessage {
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("pyth_pro_message.json")).unwrap())
+            .unwrap();
+    let text = |value: &serde_json::Value| value.as_str().unwrap().to_owned();
+    assert_eq!(text(&json["solana"]["encoding"]), "hex");
+    RealProMessage {
+        message: hex::decode(text(&json["solana"]["data"])).unwrap(),
+        timestamp_us: text(&json["parsed"]["timestampUs"]).parse().unwrap(),
+        prices: json["parsed"]["priceFeeds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|feed| {
+                (
+                    u32::try_from(feed["priceFeedId"].as_u64().unwrap()).unwrap(),
+                    text(&feed["price"]).parse().unwrap(),
+                    i16::try_from(feed["exponent"].as_i64().unwrap()).unwrap(),
+                )
+            })
+            .collect(),
+    }
+}
+
+/// An account dumped with `solana account <address> --output json`.
+pub fn account_fixture(name: &str) -> Account {
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture(name)).unwrap()).unwrap();
+    let account = &json["account"];
+    assert_eq!(account["data"][1].as_str(), Some("base64"));
+    Account {
+        lamports: account["lamports"].as_u64().unwrap(),
+        data: decode_base64(account["data"][0].as_str().unwrap()),
+        owner: Pubkey::from_str(account["owner"].as_str().unwrap()).unwrap(),
+        executable: account["executable"].as_bool().unwrap(),
+        rent_epoch: 0,
+    }
+}
+
+/// The devnet Pro storage, decoded with the Pro crate's `Storage`.
+pub fn devnet_pro_storage() -> Storage {
+    let account = account_fixture("pyth_pro_storage.json");
+    assert_eq!(account.owner, PYTH_PRO_PROGRAM_ID);
+    Storage::try_deserialize(&mut account.data.as_slice()).unwrap()
+}
+
+/// The devnet Pro storage account with `signers` (key, expiry) appended to
+/// its trusted signers, re-serialised with the Pro crate's `Storage`.
+pub fn pro_storage_trusting(signers: &[(Pubkey, i64)]) -> Account {
+    let mut account = account_fixture("pyth_pro_storage.json");
+    let mut storage = devnet_pro_storage();
+    for (pubkey, expires_at) in signers {
+        let next = usize::from(storage.num_trusted_signers);
+        storage.trusted_signers[next] = TrustedSignerInfo {
+            pubkey: *pubkey,
+            expires_at: *expires_at,
+        };
+        storage.num_trusted_signers += 1;
+    }
+    let mut data = Vec::with_capacity(account.data.len());
+    storage.try_serialize(&mut data).unwrap();
+    assert_eq!(data.len(), account.data.len());
+    account.data = data;
+    account
 }
 
 /// The `E` events a transaction emitted, in order. `emit!` logs each one as
@@ -1160,6 +1358,57 @@ pub fn assert_pm_amm_err<T: Debug>(result: Result<T, FailedTransactionMetadata>,
     assert!(
         failed.meta.logs.contains(&line),
         "custom error {code} did not come from pm-AMM\n{}",
+        failed.meta.pretty_logs()
+    );
+}
+
+/// `PrecompileError::InvalidSignature`, as the ed25519 program reports it.
+pub const ED25519_INVALID_SIGNATURE: u32 = 2;
+
+/// Asserts the ed25519 program, at transaction index `ed25519_index`, refused
+/// the signature: the transaction failed before the program ran.
+pub fn assert_signature_rejected<T: Debug>(
+    result: Result<T, FailedTransactionMetadata>,
+    ed25519_index: u8,
+) {
+    match result {
+        Ok(ok) => panic!("expected a bad signature, but the transaction succeeded: {ok:?}"),
+        Err(failed) => assert_eq!(
+            failed.err,
+            TransactionError::InstructionError(
+                ed25519_index,
+                InstructionError::Custom(ED25519_INVALID_SIGNATURE)
+            ),
+            "{}",
+            failed.meta.pretty_logs()
+        ),
+    }
+}
+
+/// Asserts the Pyth Pro program refused the message inside the CPI with
+/// `expected`, logging `signature verification error: <reason>`.
+pub fn assert_pro_rejected<T: Debug>(
+    result: Result<T, FailedTransactionMetadata>,
+    expected: InstructionError,
+    reason: &str,
+) {
+    let failed = match result {
+        Ok(ok) => panic!("expected Pyth Pro to refuse ({reason}), but it succeeded: {ok:?}"),
+        Err(failed) => failed,
+    };
+    match &failed.err {
+        TransactionError::InstructionError(_, actual) if *actual == expected => {}
+        other => panic!(
+            "expected {expected:?} ({reason}), got {other:?}
+{}",
+            failed.meta.pretty_logs()
+        ),
+    }
+    let line = format!("Program log: signature verification error: {reason}");
+    assert!(
+        failed.meta.logs.contains(&line),
+        "Pyth Pro did not log `{line}`
+{}",
         failed.meta.pretty_logs()
     );
 }

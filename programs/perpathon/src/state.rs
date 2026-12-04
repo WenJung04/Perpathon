@@ -131,9 +131,13 @@ pub struct League {
     pub auth_bump: u8,
     pub creator_fee_claimed: u8,
     pub _pad: [u8; 1],
+    /// Timestamp of the newest Pyth Pro price the league has used, in
+    /// microseconds. A message more than `PRICE_REORDER_GRACE_US` older is
+    /// refused. Carved out of `_reserved`, so leagues created before it read 0.
+    pub last_price_ts_us: i64,
     /// Zeroed space for fields added later, so leagues already on chain keep
     /// a valid layout.
-    pub _reserved: [u8; 256],
+    pub _reserved: [u8; 248],
     pub players: [PlayerSlot; MAX_PLAYERS],
 }
 
@@ -185,6 +189,8 @@ const _: () = assert!(size_of::<PlayerSlot>() == 144);
 
 #[cfg(test)]
 mod tests {
+    use std::mem::offset_of;
+
     use bytemuck::Zeroable;
 
     use super::*;
@@ -208,10 +214,20 @@ mod tests {
     #[test]
     fn layout_sizes_are_pinned() {
         assert_eq!(size_of::<PlayerSlot>(), 144);
-        // 152 bytes of fields, 256 reserved, 48 slots.
-        assert_eq!(size_of::<League>(), 152 + 256 + 48 * 144);
+        // 160 bytes of fields, 248 reserved, 48 slots.
+        assert_eq!(size_of::<League>(), 160 + 248 + 48 * 144);
         assert_eq!(size_of::<League>(), 7320);
         assert_eq!(League::SPACE, 8 + 7320);
+    }
+
+    /// `last_price_ts_us` took the first 8 bytes of what was `_reserved`
+    /// (256 bytes at offset 152), which every league zeroed: a league created
+    /// before it reads 0, and the slots did not move.
+    #[test]
+    fn last_price_ts_us_was_carved_from_the_reserved_space() {
+        assert_eq!(offset_of!(League, last_price_ts_us), 152);
+        assert_eq!(offset_of!(League, _reserved), 160);
+        assert_eq!(offset_of!(League, players), 152 + 256);
     }
 
     #[test]

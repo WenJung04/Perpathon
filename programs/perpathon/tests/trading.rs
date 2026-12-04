@@ -1,18 +1,17 @@
 mod common;
 
 use {
-    anchor_lang::{
-        error::ErrorCode,
-        prelude::{Clock, Pubkey},
-    },
+    anchor_lang::{prelude::Pubkey, solana_program::instruction::error::InstructionError},
     common::*,
     perpathon::{
-        constants::{MARKET_BTC, MARKET_ETH, MARKET_SOL},
+        constants::{
+            MARKET_BTC, MARKET_ETH, MARKET_SOL, PRO_FEED_IDS, PYTH_PRO_PROGRAM_ID,
+            PYTH_PRO_STORAGE, PYTH_PRO_TREASURY,
+        },
         errors::PerpathonError,
         events::{LiquidationEvent, TradeEvent},
         state::{PlayerSlot, ALIVE, LIQUIDATED},
     },
-    pyth_solana_receiver_sdk::price_update::VerificationLevel,
     solana_keypair::Keypair,
     solana_signer::Signer,
 };
@@ -160,122 +159,204 @@ fn stale_price_rejected() {
         PerpathonError::StalePrice,
     );
 
-    // Exactly 60 s old is still acceptable.
-    env.set_price(MARKET_SOL, 100_000_000, now - 60);
+    // A Pro price may be 10 s old (`MAX_PRO_PRICE_AGE_US`): one microsecond
+    // more is stale, exactly 10 s is still acceptable.
+    env.set_price_timestamp_us(now * 1_000_000 - 10_000_001);
+    assert_anchor_err(
+        env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
+        PerpathonError::StalePrice,
+    );
+    assert_eq!(env.league(league).trade_count, 0);
+    env.set_price_timestamp_us(now * 1_000_000 - 10_000_000);
     env.trade(&alice, league, MARKET_SOL, 1_000_000);
 }
 
+/// Markets are found by Pro feed ID (SOL 6, BTC 1, ETH 2), wherever the feed
+/// sits in the message; a message that lacks one of them, carries another
+/// feed in its place, or lists one twice marks nothing.
 #[test]
 fn wrong_feed_rejected() {
     let (mut env, league, alice, _bob) = live_league();
-    let [sol, btc, eth] = price_addresses();
+    let now_us = env.now() * 1_000_000;
+    let signed = |env: &TestEnv, feeds| {
+        sign_pro_message(&env.price_signer, &pro_payload_with_feeds(feeds, now_us))
+    };
+    let [sol, btc, eth] = PRO_FEED_IDS;
 
-    // Real accounts, wrong positions: the BTC feed passed as the SOL price.
+    // An unrelated feed (7) where ETH's should be.
+    let message = signed(
+        &env,
+        vec![
+            pro_feed(sol, 100_000_000),
+            pro_feed(btc, 100_000_000_000),
+            pro_feed(7, 4_000_000_000),
+        ],
+    );
     assert_anchor_err(
-        env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, [btc, sol, eth]),
+        env.try_trade_with_message(&alice, league, MARKET_SOL, 1_000_000, message),
         PerpathonError::WrongPriceFeed,
     );
 
-    // An account at an arbitrary address carrying some unrelated feed.
-    let unrelated = Pubkey::new_unique();
-    env.set_price_account(unrelated, [7; 32], 4_000_000_000, env.now());
+    // No SOL feed at all.
+    let message = signed(
+        &env,
+        vec![pro_feed(btc, 100_000_000_000), pro_feed(eth, 4_000_000_000)],
+    );
     assert_anchor_err(
-        env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, [sol, btc, unrelated]),
+        env.try_trade_with_message(&alice, league, MARKET_SOL, 1_000_000, message),
         PerpathonError::WrongPriceFeed,
     );
 
-    // The pinned SOL account itself carrying another feed: the feed ID is
-    // still checked behind the address.
-    let now = env.now();
-    env.set_price_account(sol, feed_id_of(MARKET_BTC), 100_000_000, now);
+    // The BTC feed in SOL's place: BTC twice, SOL missing.
+    let message = signed(
+        &env,
+        vec![
+            pro_feed(btc, 100_000_000),
+            pro_feed(btc, 100_000_000_000),
+            pro_feed(eth, 4_000_000_000),
+        ],
+    );
     assert_anchor_err(
-        env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
+        env.try_trade_with_message(&alice, league, MARKET_SOL, 1_000_000, message),
         PerpathonError::WrongPriceFeed,
     );
     assert_eq!(env.league(league).trade_count, 0);
+
+    // The right feeds in another order mark each market by its ID: SOL at
+    // 100, not BTC's 100_000.
+    let message = signed(
+        &env,
+        vec![
+            pro_feed(eth, 4_000_000_000),
+            pro_feed(btc, 100_000_000_000),
+            pro_feed(sol, 100_000_000),
+        ],
+    );
+    let filled = env
+        .try_trade_with_message(&alice, league, MARKET_SOL, 1_000_000, message)
+        .unwrap();
+    assert_eq!(emitted::<TradeEvent>(&filled)[0].price, 100_000_000);
 }
 
-/// Prices come only from the Pyth push-oracle feed accounts at their pinned
-/// addresses. A fully verified update for the right feed, recent enough but
-/// at any other address, is refused: otherwise the caller could pick which
-/// update in the 60 s window marks a fill, a liquidation or a checkpoint.
+/// Prices come only from Pyth Pro messages that the pinned Pro program
+/// verifies, are at most 10 s old, and are not more than 2 s older than the
+/// newest price the league has used. Otherwise a caller could pick which
+/// price marks a fill, a liquidation or a checkpoint: a forged price source,
+/// an old message, or one just behind the league.
 #[test]
-fn price_accounts_are_pinned() {
+fn prices_cannot_be_picked_by_the_caller() {
     let (mut env, league, alice, _bob) = live_league();
     let now = env.now();
 
-    // Each of the three accounts: the same feed and price, published now,
-    // only at another address.
-    for market in [MARKET_SOL, MARKET_BTC, MARKET_ETH] {
-        let elsewhere = Pubkey::new_unique();
-        let usd = DEFAULT_PRICES_USD[usize::from(market)];
-        env.set_price_account(elsewhere, feed_id_of(market), usd * 1_000_000, now);
-        let mut prices = price_addresses();
-        prices[usize::from(market)] = elsewhere;
+    // Another Pro program, storage or treasury in place of the pinned one is
+    // refused, e.g. a storage of the same layout that trusts a forger's key.
+    let forger = Keypair::new();
+    let forged_storage = Pubkey::new_unique();
+    env.svm
+        .set_account(
+            forged_storage,
+            pro_storage_trusting(&[(forger.pubkey(), TEST_SIGNER_EXPIRES_AT)]),
+        )
+        .unwrap();
+    for (position, pinned) in [
+        (2, PYTH_PRO_PROGRAM_ID),
+        (3, PYTH_PRO_STORAGE),
+        (4, PYTH_PRO_TREASURY),
+    ] {
+        let message = sign_pro_message(&forger, &pro_payload(&env.quote));
+        let mut ix = trade_ix(
+            &alice.pubkey(),
+            league,
+            MARKET_SOL,
+            1_000_000,
+            message.clone(),
+        );
+        assert_eq!(ix.accounts[position].pubkey, pinned);
+        ix.accounts[position].pubkey = if pinned == PYTH_PRO_STORAGE {
+            forged_storage
+        } else {
+            Pubkey::new_unique()
+        };
         assert_anchor_err(
-            env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, prices),
+            env.send(&TestEnv::priced_ixs(vec![], ix, &message), &[&alice]),
             PerpathonError::WrongPriceFeed,
         );
     }
     assert_eq!(env.league(league).trade_count, 0);
 
-    // Alice is 19x long at 100: healthy at the pinned price. An update from
-    // 30 s ago, kept at another address, still shows SOL at 95.5, where she
-    // would be liquidatable; a rival cannot liquidate her with it.
+    // Alice is 19x long at 100: healthy at the current price. A genuine
+    // message from 30 s ago still shows SOL at 95.5, where she would be
+    // liquidatable; a rival cannot liquidate her with it.
     set_sol_now(&mut env, 100_000_000);
     env.trade(&alice, league, MARKET_SOL, 1_900_000_000);
-    let older = Pubkey::new_unique();
-    env.set_price_account(older, feed_id_of(MARKET_SOL), 95_500_000, now - 30);
-    let [_, btc, eth] = price_addresses();
+    env.set_price(MARKET_SOL, 95_500_000, now - 30);
+    let thirty_s_old = env.price_message();
     assert_anchor_err(
-        env.try_liquidate_with_prices(league, 0, [older, btc, eth]),
-        PerpathonError::WrongPriceFeed,
+        env.try_liquidate_with_message(league, 0, thirty_s_old),
+        PerpathonError::StalePrice,
     );
+    // Nor with one 3 s old: fresh, but more than 2 s older than the price
+    // her trade used.
+    env.set_price_timestamp_us(now * 1_000_000 - 3_000_000);
+    let three_s_old = env.price_message();
+    assert_anchor_err(
+        env.try_liquidate_with_message(league, 0, three_s_old),
+        PerpathonError::StalePrice,
+    );
+    set_sol_now(&mut env, 100_000_000);
     assert_anchor_err(
         env.try_liquidate(league, 0),
         PerpathonError::NotLiquidatable,
     );
     assert_eq!(slot_of(&env, league, 0).status, ALIVE);
 
-    // A due checkpoint cannot be marked at a price of the caller's choosing
-    // either.
+    // A due checkpoint cannot be marked at an old price of the caller's
+    // choosing either.
     let due = env.league(league).next_checkpoint_ts();
     env.warp_to(due);
     env.set_default_prices();
-    env.set_price_account(older, feed_id_of(MARKET_SOL), 95_500_000, due);
+    env.set_price(MARKET_SOL, 95_500_000, due - 30);
+    let old = env.price_message();
     let before = env.svm.get_account(&league).unwrap().data;
     assert_anchor_err(
-        env.try_run_checkpoint_with_prices(league, [older, btc, eth]),
-        PerpathonError::WrongPriceFeed,
+        env.try_run_checkpoint_with(league, vec![], old),
+        PerpathonError::StalePrice,
     );
     assert!(env.svm.get_account(&league).unwrap().data == before);
+    env.set_default_prices();
     env.run_checkpoint(league);
     assert_eq!(env.league(league).checkpoints_done, 1);
 }
 
+/// A message whose signature does not verify, or that a key the Pro storage
+/// does not trust signed, never marks anything.
 #[test]
-fn unverified_or_foreign_price_rejected() {
+fn unverified_or_untrusted_price_rejected() {
     let (mut env, league, alice, _bob) = live_league();
-    let [sol, btc, eth] = price_addresses();
-    let now = env.now();
-    let slot = env.svm.get_sysvar::<Clock>().slot;
 
-    // Signatures only partly verified: not good enough to mark a position.
-    let mut partial = price_update(feed_id_of(MARKET_SOL), 100_000_000, now, slot);
-    partial.verification_level = VerificationLevel::Partial { num_signatures: 5 };
-    env.write_price_update(sol, PYTH_RECEIVER_ID, &partial);
-    assert_anchor_err(
-        env.try_trade(&alice, league, MARKET_SOL, 1_000_000),
-        PerpathonError::StalePrice,
+    // Signed, then SOL's price raised by one unit in the payload: the ed25519
+    // program (instruction 0) refuses the signature.
+    let mut tampered = env.price_message();
+    let sol_price_at = PRO_MESSAGE_HEADER_LEN
+        + tampered[PRO_MESSAGE_HEADER_LEN..]
+            .windows(8)
+            .position(|bytes| bytes == (100_000_000i64 * 100).to_le_bytes())
+            .expect("SOL's raw price is in the payload");
+    tampered[sol_price_at] += 1;
+    assert_signature_rejected(
+        env.try_trade_with_message(&alice, league, MARKET_SOL, 1_000_000, tampered),
+        0,
     );
 
-    // A well-formed update owned by some other program is a forgery.
-    let forged = price_update(feed_id_of(MARKET_SOL), 100_000_000, now, slot);
-    env.write_price_update(sol, perpathon::ID, &forged);
-    assert_framework_err(
-        env.try_trade_with_prices(&alice, league, MARKET_SOL, 1_000_000, [sol, btc, eth]),
-        ErrorCode::AccountOwnedByWrongProgram,
+    // A well-formed message, signed by a key that is not a trusted signer.
+    let stranger = Keypair::new();
+    let untrusted = sign_pro_message(&stranger, &pro_payload(&env.quote));
+    assert_pro_rejected(
+        env.try_trade_with_message(&alice, league, MARKET_SOL, 1_000_000, untrusted),
+        InstructionError::MissingRequiredSignature,
+        "NotTrustedSigner",
     );
+    assert_eq!(env.league(league).trade_count, 0);
 }
 
 #[test]

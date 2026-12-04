@@ -52,4 +52,6 @@ pub enum PerpathonError {
     WrongMarket,
     #[msg("Trade notional is below the minimum")]
     TradeTooSmall,
+    #[msg("Price message is malformed or has no ed25519 verify instruction before it")]
+    InvalidPriceMessage,
 }

@@ -1,34 +1,60 @@
 use anchor_lang::prelude::*;
-use pyth_solana_receiver_sdk::price_update::PriceUpdateV2;
+use pyth_lazer_solana_contract::cpi::accounts::VerifyMessage;
 
 use crate::{
     constants::{
-        BTC_PRICE_FEED, ETH_PRICE_FEED, MIN_TRADE_NOTIONAL_E6, NUM_MARKETS, SOL_PRICE_FEED,
+        MIN_TRADE_NOTIONAL_E6, NUM_MARKETS, PYTH_PRO_PROGRAM_ID, PYTH_PRO_STORAGE,
+        PYTH_PRO_TREASURY,
     },
     errors::PerpathonError,
     events::TradeEvent,
     math::{apply_fill, equity, fill_notional, is_liquidatable, margin_ok, notional, taker_fee},
-    price::read_marks,
+    price::verify_and_read_marks,
     state::{League, ALIVE, LIVE},
 };
 
 #[derive(Accounts)]
 pub struct Trade<'info> {
+    /// Pays the Pyth Pro verification fee, hence writable.
+    #[account(mut)]
     pub player: Signer<'info>,
     #[account(mut)]
     pub league: AccountLoader<'info, League>,
-    /// SOL/USD, BTC/USD and ETH/USD Pyth updates: only the pinned push-oracle
-    /// feed accounts. `Account` checks that the Pyth Receiver owns them;
-    /// `read_marks` checks feed, age and verification.
-    #[account(address = SOL_PRICE_FEED @ PerpathonError::WrongPriceFeed)]
-    pub sol_price: Account<'info, PriceUpdateV2>,
-    #[account(address = BTC_PRICE_FEED @ PerpathonError::WrongPriceFeed)]
-    pub btc_price: Account<'info, PriceUpdateV2>,
-    #[account(address = ETH_PRICE_FEED @ PerpathonError::WrongPriceFeed)]
-    pub eth_price: Account<'info, PriceUpdateV2>,
+    /// CHECK: the Pyth Pro verifier program, pinned; `price_message` is
+    /// verified by CPI to it (see `price.rs`).
+    #[account(address = PYTH_PRO_PROGRAM_ID @ PerpathonError::WrongPriceFeed)]
+    pub pyth_pro_program: UncheckedAccount<'info>,
+    /// CHECK: the Pro storage (trusted signers), pinned; the Pro program
+    /// checks it too.
+    #[account(address = PYTH_PRO_STORAGE @ PerpathonError::WrongPriceFeed)]
+    pub pyth_pro_storage: UncheckedAccount<'info>,
+    /// CHECK: the treasury the storage names, pinned; receives the Pro fee.
+    #[account(mut, address = PYTH_PRO_TREASURY @ PerpathonError::WrongPriceFeed)]
+    pub pyth_pro_treasury: UncheckedAccount<'info>,
+    /// CHECK: the instructions sysvar, by address.
+    #[account(address = solana_instructions_sysvar::ID)]
+    pub instructions_sysvar: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
 }
 
-pub fn handle_trade(ctx: Context<Trade>, market_index: u8, size_delta: i64) -> Result<()> {
+impl<'info> Trade<'info> {
+    fn verify_message_accounts(&self) -> VerifyMessage<'info> {
+        VerifyMessage {
+            payer: self.player.to_account_info(),
+            storage: self.pyth_pro_storage.to_account_info(),
+            treasury: self.pyth_pro_treasury.to_account_info(),
+            system_program: self.system_program.to_account_info(),
+            instructions_sysvar: self.instructions_sysvar.to_account_info(),
+        }
+    }
+}
+
+pub fn handle_trade(
+    ctx: Context<Trade>,
+    market_index: u8,
+    size_delta: i64,
+    price_message: Vec<u8>,
+) -> Result<()> {
     let clock = Clock::get()?;
     let mut league = ctx.accounts.league.load_mut()?;
     require!(league.status == LIVE, PerpathonError::NotLive);
@@ -46,11 +72,11 @@ pub fn handle_trade(ctx: Context<Trade>, market_index: u8, size_delta: i64) -> R
         PerpathonError::StageClosed
     );
 
-    let marks = read_marks(
-        &ctx.accounts.sol_price,
-        &ctx.accounts.btc_price,
-        &ctx.accounts.eth_price,
+    let marks = verify_and_read_marks(
+        ctx.accounts.verify_message_accounts(),
+        price_message,
         &clock,
+        &mut league.last_price_ts_us,
     )?;
     let player = league.players[index];
 
