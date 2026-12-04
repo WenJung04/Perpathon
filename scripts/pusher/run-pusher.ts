@@ -2,8 +2,8 @@
 // against devnet for the three pinned shard-0 feeds. Config comes from .env:
 //   HELIUS_RPC_URL   devnet RPC (required)
 //   KEYPAIR_PATH     funded devnet keypair that pays the push fees (required)
-//   PYTH_HERMES_URL  Hermes endpoint (default https://hermes.pyth.network)
-//   PYTH_API_KEY     Hermes access token (the public endpoint needs one)
+//   PYTH_API_KEY     Pyth API key, sent to Hermes as `Authorization: Bearer <key>` (required)
+//   PYTH_HERMES_URL  Hermes base URL (default https://pyth.dourolabs.app/hermes)
 //
 //   npm run pusher            runs until Ctrl-C
 // Child output is passed through `mask`, so RPC api keys and the Hermes token
@@ -31,8 +31,8 @@ if (config.pythShardId !== PINNED_SHARD_ID || config.pythPushOracleId !== PINNED
 
 const rpc = requireEnv("HELIUS_RPC_URL");
 const keypairPath = requireEnv("KEYPAIR_PATH");
-const hermesUrl = process.env.PYTH_HERMES_URL || "https://hermes.pyth.network";
-const hermesToken = process.env.PYTH_API_KEY;
+const hermesUrl = process.env.PYTH_HERMES_URL || "https://pyth.dourolabs.app/hermes";
+const hermesToken = requireEnv("PYTH_API_KEY");
 
 const cli = path.join(REPO_ROOT, "node_modules", "@pythnetwork", "price-pusher", "dist", "index.cjs");
 const args = [
@@ -51,10 +51,12 @@ const args = [
   // No Prometheus server on :9090.
   "--enable-metrics", "false",
 ];
-if (hermesToken) args.push("--hermes-access-token", hermesToken);
+// The pusher hands this to HermesClient, which sends `Authorization: Bearer <key>`
+// on every REST call and on the SSE stream.
+args.push("--hermes-access-token", hermesToken);
 
 console.log(
-  mask(`price pusher: shard ${config.pythShardId}, feeds SOL/BTC/ETH, hermes ${hermesUrl}${hermesToken ? " (with access token)" : " (NO access token)"}`),
+  mask(`price pusher: shard ${config.pythShardId}, feeds SOL/BTC/ETH, hermes ${hermesUrl} (bearer token set)`),
 );
 
 const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
