@@ -54,7 +54,24 @@ The program ID `2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq` comes from a progr
 | pm-AMM | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` |
 | Collateral | mUSDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` (faucet: `npx tsx scripts/faucet.ts <pubkey>`) |
 
-`.env` (git-ignored, see `.env.example`) holds `HELIUS_RPC_URL`, `KEYPAIR_PATH` (the deploy and creator wallet) and, for the price pusher, `PYTH_API_KEY`. Install the script dependencies once with `npm install` (Node 24, on Windows).
+`.env` (git-ignored, see `.env.example`) holds `HELIUS_RPC_URL`, `KEYPAIR_PATH` (the deploy and creator wallet) and `PYTH_API_KEY` (see Pyth Pro below). Install the script dependencies once with `npm install` (Node 24, on Windows).
+
+### Pyth Pro prices
+
+`trade`, `liquidate` and `run_checkpoint` take a signed Pyth Pro price (R30): the client fetches a Solana-format update, puts an ed25519 verify instruction right before the program instruction, and passes the message as the instruction's last argument (`price_message`). The program has the pinned Pro program verify it and reads the marks of SOL (feed 6), BTC (1) and ETH (2) from what was verified.
+
+1. Get a Pro access token at [app.pyth.com](https://app.pyth.com) and put it in `.env` as `PYTH_API_KEY`.
+2. **Server-side only.** The key goes to `POST https://pyth-lazer.dourolabs.app/v1/latest_price` as a bearer token from scripts, the keeper and backend routes. Never put it in frontend code or a `NEXT_PUBLIC_` variable (Pyth's rule). The scripts mask it in their output.
+3. `npm run read-prices` fetches one update and prints the three prices, the update's age and checks that the pinned Pro accounts exist on the cluster. It exits 1 if a request fails, the update is older than 5 s or a pinned account is missing.
+
+How the scripts use it (`scripts/lib/pyth.ts`, `scripts/lib/client.ts`):
+
+- `fetchProUpdate()` makes one request and returns `{ message, timestampUs, prices, ... }`. Scripts fetch only when a transaction needs a price, right before sending it; there is no polling.
+- `tradeIxs`, `liquidateIxs` and `runCheckpointIxs` return `[ed25519Ix, programIx]`. The verify instruction's offsets point into the program instruction's own data (`message offset = data length - message length`), and it must sit directly before the program instruction. Compute-budget instructions go before the pair (`precedingIxs`). All three fit the default 200k compute limit.
+- `sendPriced` fetches a fresh update before every send and, on `StalePrice`, fetches again and retries (3 times; a trade once).
+- Windows the program enforces: a trade price is at most 10 s old and at most 10 s behind the league's newest; a liquidation or checkpoint price is at most 5 s old and not behind the league's newest; a checkpoint price is also stamped at or after the checkpoint's deadline, so it is fetched after the deadline.
+- Every price transaction carries one ed25519 signature, so its base fee is 10,000 lamports, plus the 1-lamport Pro fee the signer pays to the treasury.
+- The pinned Pro accounts (`config/devnet.json` `pythPro`, and in the program's IDL): program `pytd2yyk641x7ak7mkaasSJVXh6YYZnC7wTmtgAyxPt`, storage `3rdJbqfnagQ4yx9HXJViD4zc4xpiSqmFsKpPuSCQVyQL`, devnet treasury `opsLibxVY7Vz5eYMmSfX8cLFCFVYTtH6fr6MiifMpA7`. Mainnet's treasury is a different account, so a mainnet build changes `PYTH_PRO_TREASURY`.
 
 ### Deploy
 
@@ -64,6 +81,8 @@ solana program show 2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq -u d
 ```
 
 `scripts/deploy.sh` runs `solana program deploy target/deploy/perpathon.so --program-id target/deploy/perpathon-keypair.json` through the `HELIUS_RPC_URL` in `.env` (it never prints the URL). The upgrade authority is the wallet of the Solana CLI config. The program needs about 1 SOL of programdata rent, plus a buffer of the same size that is refunded. A failed deploy leaves its buffer behind: `solana program close --buffers -u d` gets the SOL back.
+
+An upgrade whose `.so` is larger than the program's data needs `solana program extend 2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq <bytes> -u <helius url>` first. The Pro verification grew the program from 318,760 to 357,032 bytes; it was extended by 60,000 and then deployed, and the loader trimmed the data to the new size and refunded the rest. Check the result: `solana program dump <id> out.so -u d` and compare its sha256 with `target/deploy/perpathon.so`.
 
 Devnet (Agave 4.4/4.5) accepts new programs only as SBPFv3, in the newer ELF format; an SBPFv0 upload is rejected in the last step of the deploy with `Detected sbpf_version required by the executable which are not enabled`. So the program is built and deployed with the Agave 4.x Solana CLI (solana-cli 4.4.2; `cargo-build-sbf` 4.x defaults to `--arch v3` with platform-tools v1.57), which `scripts/lib/agave.sh` puts on PATH if it is installed but not active. `build.sh` stops unless the `.so` is SBPFv3 (ELF `e_flags` 3). It calls `cargo build-sbf` directly because anchor-cli 1.1.2 always passes `--tools-version v1.52`, which cannot build v3. The tests need LiteSVM 0.16 (Agave 4.x), which in turn needs a newer host Rust than the 1.89.0 the repo started with, so `rust-toolchain.toml` pins 1.100.1.
 
@@ -75,17 +94,17 @@ It keeps its player keypairs (`.keys/smoke-player-{A,B,C}.json`) and progress (`
 
 ```bash
 npx tsx scripts/smoke.ts --phase setup      # no prices needed
-npx tsx scripts/smoke.ts --phase preflight  # are the three Pyth feeds fresh? exit 2 if not
-npx tsx scripts/smoke.ts --phase race       # needs fresh prices
-npx tsx scripts/smoke.ts --phase finish     # needs fresh prices
+npx tsx scripts/smoke.ts --phase preflight  # one Pyth Pro fetch, under 5 s old? exit 2 if not
+npx tsx scripts/smoke.ts --phase race       # start, trade, a liquidation probe, the spectator's swap
+npx tsx scripts/smoke.ts --phase finish     # checkpoints, claims, creator fee, markets, sweep
 npx tsx scripts/smoke.ts                    # all of the above
 ```
 
-- **setup** funds the three players with 0.05 SOL and mUSDC from the faucet (the deployer gets mUSDC too), creates a league (buy-in 10 mUSDC, start in `--start-in` seconds, default 600; `--interval` seconds per stage, default 180; `--checkpoints`, default 2; 0.1 SOL market budget; 20x, 25% cut, 5% fee), joins the players, creates spectator markets for slots 0 and 1 during registration, and has the deployer put 50 mUSDC of liquidity into each.
-- **race** waits for the start time, calls `start_league`, then trades the first stage: player A goes long SOL and player B short BTC with 10,500 chips of notional each (a stage counts as active from 10,000), player C stays idle and buys YES on slot 0's market.
-- **finish** runs each checkpoint when it is due (trading again in the next stage), then claims, `claim_creator_fee`, `resolve_spectator_market` for both slots and `sweep_market_authority`. Expected: player C and one of A and B are CUT, the other is the SURVIVOR and takes the pot less the creator fee, and the survivor's market settles YES, the other NO.
+- **setup** funds the three players with 0.05 SOL and mUSDC from the faucet (the deployer gets mUSDC too), creates a league (buy-in 10 mUSDC, start in `--start-in` seconds, default 600, and the league must end at least 360 s from now or pm-AMM refuses its markets; `--interval` seconds per stage, default 180; `--checkpoints`, default 2; 0.1 SOL market budget; 20x, 25% cut, 5% fee), joins the players, creates spectator markets for slots 0 and 1 during registration, and has the deployer put 50 mUSDC of liquidity into each.
+- **race** waits for the start time, calls `start_league`, then trades the first stage: player A goes long SOL and player B short BTC with 10,500 chips of notional each (a stage counts as active from 10,000), player C stays idle and buys YES on slot 0's market. Every trade fetches a Pro update first. It then sends `liquidate` for slot 0, which must be refused with `NotLiquidatable` (both traders sit at about 1x): that error comes after the Pro verification, so it checks the liquidate wiring without liquidating anyone.
+- **finish** runs each checkpoint when it is due, with a Pro price fetched after the deadline (trading again in the next stage), then claims, `claim_creator_fee`, `resolve_spectator_market` for both slots and `sweep_market_authority`. Expected: player C and one of A and B are CUT, the other is the SURVIVOR and takes the pot less the creator fee, and the survivor's market settles YES, the other NO.
 
-**The price pusher must be running** for race and finish (`npm run pusher`, which needs `PYTH_API_KEY`): `trade` and `run_checkpoint` read the three pinned Pyth push-oracle accounts and refuse prices older than 60 s. Those two phases check that all three feeds are under 45 s old first, and otherwise stop with exit code 2 before spending anything; `npm run read-prices` shows the feeds. Setup does not need prices, so it can run first. `--skip-price-check` is accepted only where no prices are needed.
+**Race and finish need `PYTH_API_KEY`.** Before spending anything they fetch one Pro update and stop with exit code 2 if the request fails or the update is 5 s old or more (the same check as `--phase preflight`; `npm run read-prices` shows the prices). Setup needs no prices, so it can run first.
 
 ## Upgradeability
 
