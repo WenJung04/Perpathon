@@ -290,3 +290,63 @@
 .font-display {
   font-variation-settings: "opsz" 72;
 }
+
+/*
+ * The league page grid. On a phone it is one column in DOM order: the clock and status, the runner's own race, the
+ * trade ticket, then the leaderboard. From 1024 px the leaderboard takes the left and the ticket, the runner's race and
+ * the markets stack on the right (the Main artboard). Rows have no gap of their own: each item carries its bottom
+ * margin, so a part that is not on the page (no ticket in registration) leaves no hole.
+ */
+.race-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .race-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-rows: auto auto auto auto auto 1fr auto;
+    grid-template-areas:
+      "header header"
+      "crank crank"
+      "course course"
+      "board primary"
+      "board yours"
+      "board markets"
+      "footer footer";
+    column-gap: 1.5rem;
+    row-gap: 0;
+    align-items: start;
+  }
+
+  .race-layout > * {
+    margin-bottom: 1.5rem;
+  }
+
+  .area-header {
+    grid-area: header;
+  }
+  .area-crank {
+    grid-area: crank;
+  }
+  .area-course {
+    grid-area: course;
+  }
+  .area-board {
+    grid-area: board;
+  }
+  .area-primary {
+    grid-area: primary;
+  }
+  .area-yours {
+    grid-area: yours;
+  }
+  .area-markets {
+    grid-area: markets;
+  }
+  .area-footer {
+    grid-area: footer;
+  }
+}
