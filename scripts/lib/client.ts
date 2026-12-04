@@ -1,7 +1,7 @@
 // Shared client for the Perpathon scripts (smoke test now; the keeper and the
-// frontend in Plan 2 reuse it): config and IDL loading, the Anchor `Program`,
-// PDA and price-feed derivations, the pm-AMM accounts, and a few transaction
-// helpers.
+// backend routes of Plan 2 reuse it): config and IDL loading, the Anchor
+// `Program`, PDA derivations, the pm-AMM accounts, the Pyth Pro price
+// instructions (trade, liquidate, run_checkpoint) and a few transaction helpers.
 //
 // Needs `./scripts/build.sh` to have run once: the IDL and the types come from
 // `target/idl/perpathon.json` and `target/types/perpathon.ts`.
@@ -30,19 +30,22 @@ import {
 } from "@solana/web3.js";
 import type { Perpathon } from "../../target/types/perpathon.ts";
 import {
-  decodePriceUpdateV2,
+  ageSecs,
+  ed25519IxFor,
+  fetchProUpdate,
   loadDevnetConfig,
   loadEnv,
+  markE6,
   MARKETS,
   mask,
-  PINNED_FEEDS,
   REPO_ROOT,
+  type FeedPrice,
   type Market,
-  type PriceUpdate,
+  type ProUpdate,
 } from "./pyth.ts";
 
-export { BN, mask, MARKETS };
-export type { Market, PriceUpdate };
+export { ageSecs, BN, ed25519IxFor, fetchProUpdate, markE6, mask, MARKETS };
+export type { FeedPrice, Market, ProUpdate };
 export type { Perpathon };
 
 // ---------------------------------------------------------------------------
@@ -124,14 +127,14 @@ export function getPmAmmProgram(connection: Connection, wallet: Keypair | Wallet
 }
 
 // ---------------------------------------------------------------------------
-// Perpathon PDAs, status names, price accounts
+// Perpathon PDAs and status names
 
 export const LEAGUE_STATUS = ["REGISTRATION", "LIVE", "FINISHED", "CANCELLED"] as const;
 export const SLOT_STATUS = ["EMPTY", "ALIVE", "LIQUIDATED", "CUT", "SURVIVOR"] as const;
 export const [REGISTRATION, LIVE, FINISHED, CANCELLED] = [0, 1, 2, 3] as const;
 export const [EMPTY, ALIVE, LIQUIDATED, CUT, SURVIVOR] = [0, 1, 2, 3, 4] as const;
 
-/** Market indices of `trade`: the order of the three pinned price feeds. */
+/** Market indices of `trade`: SOL 0, BTC 1, ETH 2 (the program maps them to the Pro feed IDs 6, 1, 2). */
 export const MARKET_INDEX: Record<Market, number> = { SOL: 0, BTC: 1, ETH: 2 };
 
 export type U64 = BN | bigint | number | string;
@@ -151,15 +154,6 @@ export function leaguePda(creator: PublicKey, leagueId: U64): PublicKey {
 /** `["mkt_auth", league]`: the data-less PDA that owns the spectator markets. */
 export function marketAuthorityPda(league: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([Buffer.from("mkt_auth"), league.toBuffer()], loadConfig().perpathonProgramId)[0];
-}
-
-/** The pinned Pyth push-oracle feed accounts `trade`, `liquidate` and `run_checkpoint` take. */
-export function priceAccounts(): { solPrice: PublicKey; btcPrice: PublicKey; ethPrice: PublicKey } {
-  return {
-    solPrice: new PublicKey(PINNED_FEEDS.SOL.account),
-    btcPrice: new PublicKey(PINNED_FEEDS.BTC.account),
-    ethPrice: new PublicKey(PINNED_FEEDS.ETH.account),
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -435,43 +429,127 @@ export class ChainClock {
 // ---------------------------------------------------------------------------
 // Prices
 
-export type FeedReading = {
-  market: Market;
-  account: PublicKey;
-  /** Seconds since the update was published, on the cluster clock. null if unreadable. */
-  ageSecs: number | null;
-  update: PriceUpdate | null;
-  problem?: string;
-};
+/** An instruction that takes a Pro price, plus its signed message, ready to be sent. */
+export type PriceIxs = TransactionInstruction[];
 
-/** Reads the three pinned feed accounts and their age against the cluster clock. */
-export async function readFeeds(connection: Connection): Promise<FeedReading[]> {
-  const accounts = priceAccounts();
-  const keys: Record<Market, PublicKey> = { SOL: accounts.solPrice, BTC: accounts.btcPrice, ETH: accounts.ethPrice };
-  const infos = await connection.getMultipleAccountsInfo(MARKETS.map((m) => keys[m]), "confirmed");
-  const clock = new ChainClock(connection);
-  const chainTime = await clock.sync();
-  return MARKETS.map((market, i): FeedReading => {
-    const account = keys[market];
-    const info = infos[i];
-    if (!info) return { market, account, ageSecs: null, update: null, problem: "account missing" };
-    try {
-      const update = decodePriceUpdateV2(info.data);
-      if (update.feedId !== PINNED_FEEDS[market].id) {
-        return { market, account, ageSecs: null, update, problem: `wrong feed id ${update.feedId}` };
-      }
-      if (update.verificationLevel !== "Full") {
-        return { market, account, ageSecs: chainTime - update.publishTime, update, problem: "not fully verified" };
-      }
-      return { market, account, ageSecs: chainTime - update.publishTime, update };
-    } catch (error) {
-      return { market, account, ageSecs: null, update: null, problem: (error as Error).message };
-    }
-  });
+/**
+ * `[ed25519 verify, programIx]` for a price-taking instruction.
+ *
+ * The program reads the verify instruction at `its own index - 1`, so the pair
+ * must stay adjacent. `precedingIxs` is how many instructions come before the
+ * pair in the transaction (a compute-budget instruction, say); the verify
+ * instruction's offsets name the program instruction's index, which is
+ * `precedingIxs + 1`. The message is the last argument of all three
+ * instructions, so it starts at `data.length - message.length`.
+ */
+export function withVerifyIx(programIx: TransactionInstruction, message: Buffer, precedingIxs = 0): PriceIxs {
+  const messageOffset = programIx.data.length - message.length;
+  if (messageOffset < 8 || !programIx.data.subarray(messageOffset).equals(message)) {
+    throw new Error("the instruction does not end with the price message");
+  }
+  return [ed25519IxFor(message, precedingIxs + 1, messageOffset), programIx];
 }
 
-/** The mark of a price update in e6 USD, as the program normalises it (floored). */
-export function markE6(update: PriceUpdate): bigint {
-  const shift = 6 + update.exponent;
-  return shift >= 0 ? update.price * 10n ** BigInt(shift) : update.price / 10n ** BigInt(-shift);
+type PriceArgs = {
+  /** The Pro update to use; fetched now if omitted. */
+  update?: ProUpdate;
+  /** Instructions that will come before the returned pair in the transaction. */
+  precedingIxs?: number;
+};
+
+/**
+ * `trade`: `player` changes its `market` position by `sizeDelta` (base units
+ * e6, negative to sell) at the price of the update. The price may be up to
+ * 10 s old and 10 s behind the league's newest.
+ */
+export async function tradeIxs(
+  program: PerpathonProgram,
+  args: { player: PublicKey; league: PublicKey; market: Market; sizeDelta: U64 } & PriceArgs,
+): Promise<PriceIxs> {
+  const update = args.update ?? (await fetchProUpdate());
+  const ix = await program.methods
+    .trade(MARKET_INDEX[args.market], new BN(args.sizeDelta.toString()), update.message)
+    .accountsPartial({ player: args.player, league: args.league })
+    .instruction();
+  return withVerifyIx(ix, update.message, args.precedingIxs);
+}
+
+/**
+ * `liquidate` `slot`. The price must be at most 5 s old and not older than the
+ * league's newest, so fetch it right before sending.
+ */
+export async function liquidateIxs(
+  program: PerpathonProgram,
+  args: { cranker: PublicKey; league: PublicKey; slot: number } & PriceArgs,
+): Promise<PriceIxs> {
+  const update = args.update ?? (await fetchProUpdate());
+  const ix = await program.methods
+    .liquidate(args.slot, update.message)
+    .accountsPartial({ cranker: args.cranker, league: args.league })
+    .instruction();
+  return withVerifyIx(ix, update.message, args.precedingIxs);
+}
+
+/**
+ * `run_checkpoint`. The price must be at most 5 s old, not older than the
+ * league's newest, and stamped at or after the checkpoint's deadline: fetch it
+ * after the deadline, e.g. `fetchProUpdate({ notBeforeSecs: deadline })`.
+ */
+export async function runCheckpointIxs(
+  program: PerpathonProgram,
+  args: { cranker: PublicKey; league: PublicKey } & PriceArgs,
+): Promise<PriceIxs> {
+  const update = args.update ?? (await fetchProUpdate());
+  const ix = await program.methods
+    .runCheckpoint(update.message)
+    .accountsPartial({ cranker: args.cranker, league: args.league })
+    .instruction();
+  return withVerifyIx(ix, update.message, args.precedingIxs);
+}
+
+/** A rejected price: `StalePrice` (6000) from the program. */
+export const STALE_PRICE = /StalePrice|custom program error: 0x1770|"Custom":6000/;
+
+export type SendPricedOptions = {
+  /** How many times to fetch a fresh update and send again when the error matches `retryOn`. Default 3 (a trade uses 1). */
+  retries?: number;
+  /** Errors worth a fresh price and another try. Default: `StalePrice`. */
+  retryOn?: RegExp;
+  /** Fetches the update for each attempt. Default: `fetchProUpdate()`. */
+  fetchUpdate?: () => Promise<ProUpdate>;
+  /** Instructions sent before the pair, e.g. compute-budget ones. */
+  before?: TransactionInstruction[];
+  extraSigners?: Keypair[];
+  /** Called before each retry. */
+  onRetry?: (attempt: number, reason: string) => void;
+};
+
+/**
+ * Fetches a fresh Pro update, builds the transaction with `build`, sends it,
+ * and on a rejected price fetches again and retries. A price goes stale in
+ * seconds, so the update is fetched right before each send, never reused.
+ *
+ * `build` gets the update and the number of instructions before its pair, and
+ * returns `[ed25519, programIx]` (see `tradeIxs` and friends, which take both).
+ * Returns the signature and the update that went through.
+ */
+export async function sendPriced(
+  connection: Connection,
+  payer: Keypair,
+  build: (update: ProUpdate, precedingIxs: number) => Promise<PriceIxs>,
+  options: SendPricedOptions = {},
+): Promise<{ signature: string; update: ProUpdate }> {
+  const { retries = 3, retryOn = STALE_PRICE, fetchUpdate = fetchProUpdate, before = [] } = options;
+  for (let attempt = 0; ; attempt++) {
+    const update = await fetchUpdate();
+    const pair = await build(update, before.length);
+    try {
+      const signature = await sendIxs(connection, payer, [...before, ...pair], options.extraSigners);
+      return { signature, update };
+    } catch (error) {
+      const text = (error as Error).message;
+      if (attempt >= retries || !retryOn.test(text)) throw error;
+      options.onRetry?.(attempt + 1, text.split("\n")[0] ?? text);
+    }
+  }
 }

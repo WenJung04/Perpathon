@@ -1,15 +1,14 @@
-// Shared devnet Pyth helpers: .env loading, the pinned shard-0 push-oracle
-// accounts, and the PriceUpdateV2 account layout.
+// Pyth Pro (Lazer) for the Perpathon scripts: .env loading, the REST fetch of a
+// signed Solana-format price update, and the ed25519 verify instruction that
+// goes in front of every price-taking instruction.
+//
+// The Pro key (`PYTH_API_KEY`) stays server-side: these helpers run in scripts,
+// the keeper and backend routes, never in a browser.
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { createEd25519Instruction } from "@pythnetwork/pyth-lazer-solana-sdk";
+import type { TransactionInstruction } from "@solana/web3.js";
 import dotenv from "dotenv";
-import { Wallet } from "@anchor-lang/core";
-import { Connection, Keypair, PublicKey } from "@solana/web3.js";
-import {
-  DEFAULT_PUSH_ORACLE_PROGRAM_ID,
-  getPriceFeedAccountForProgram,
-  PythSolanaReceiver,
-} from "@pythnetwork/pyth-solana-receiver";
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 
@@ -27,7 +26,7 @@ export function requireEnv(name: string): string {
   return value;
 }
 
-/** Hides RPC api keys and the Hermes token anywhere they appear in text. */
+/** Hides RPC api keys and the Pyth Pro key anywhere they appear in text. */
 export function mask(text: string): string {
   let out = text.replace(/(api-key=)[^&\s"')]+/gi, "$1***");
   const token = process.env.PYTH_API_KEY;
@@ -35,151 +34,203 @@ export function mask(text: string): string {
   return out;
 }
 
-// What programs/perpathon/src/constants.rs pins. The feed accounts are the
-// shard-0 push-oracle PDAs of these feed IDs.
-export const PINNED_SHARD_ID = 0;
-export const PINNED_PUSH_ORACLE_ID = "pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT";
-
 export const MARKETS = ["SOL", "BTC", "ETH"] as const;
 export type Market = (typeof MARKETS)[number];
 
-export const PINNED_FEEDS: Record<Market, { id: string; account: string }> = {
-  SOL: {
-    id: "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
-    account: "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
-  },
-  BTC: {
-    id: "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
-    account: "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo",
-  },
-  ETH: {
-    id: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
-    account: "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC",
-  },
-};
+// ---------------------------------------------------------------------------
+// Config
 
-/**
- * Derives the shard-0 push-oracle feed account of each pinned feed three ways
- * (`PythSolanaReceiver.getPriceFeedAccountAddress`, the SDK's standalone
- * `getPriceFeedAccountForProgram`, and a hand-rolled PDA) and requires all of
- * them to equal the address the program pins. Throws on any mismatch.
- */
-export function assertPinnedAddresses(): void {
-  if (DEFAULT_PUSH_ORACLE_PROGRAM_ID.toBase58() !== PINNED_PUSH_ORACLE_ID) {
-    throw new Error(
-      `SDK push oracle ${DEFAULT_PUSH_ORACLE_PROGRAM_ID.toBase58()} != pinned ${PINNED_PUSH_ORACLE_ID}`,
-    );
-  }
-  const oracle = new PublicKey(PINNED_PUSH_ORACLE_ID);
-  // Throwaway wallet and an unused connection: the address helper makes no RPC calls.
-  const receiver = new PythSolanaReceiver({
-    connection: new Connection("http://127.0.0.1:8899"),
-    wallet: new Wallet(Keypair.generate()) as never,
-  });
-  for (const market of MARKETS) {
-    const { id, account } = PINNED_FEEDS[market];
-    const viaMethod = receiver.getPriceFeedAccountAddress(PINNED_SHARD_ID, id).toBase58();
-    const viaSdk = getPriceFeedAccountForProgram(PINNED_SHARD_ID, id, oracle).toBase58();
-    const shard = Buffer.alloc(2);
-    shard.writeUInt16LE(PINNED_SHARD_ID);
-    const viaPda = PublicKey.findProgramAddressSync([shard, Buffer.from(id, "hex")], oracle)[0].toBase58();
-    if (viaMethod !== account || viaSdk !== account || viaPda !== account) {
-      throw new Error(
-        `${market} feed account mismatch: pinned ${account}, method ${viaMethod}, sdk ${viaSdk}, pda ${viaPda}`,
-      );
-    }
-  }
-}
-
+/** What `config/devnet.json` holds. The program pins the same Pro accounts (see `constants.rs`). */
 export type DevnetConfig = {
   rpc: string;
   perpathonProgramId: string;
   pmAmmProgramId: string;
   mint: string;
-  pythPushOracleId: string;
-  pythShardId: number;
-  feeds: Record<Market, { id: string; account: string }>;
-  verificationLevel: "Full" | "Partial";
+  pythPro: {
+    /** `POST` here with the key as a bearer token. */
+    restUrl: string;
+    /** The Pro verifier program and its storage PDA. */
+    programId: string;
+    storage: string;
+    /** The devnet treasury, which the devnet storage names (mainnet's differs). It gets the 1 lamport fee. */
+    treasury: string;
+    /** Pro price feed IDs. */
+    feeds: Record<Market, number>;
+  };
 };
 
 export function loadDevnetConfig(): DevnetConfig {
   return JSON.parse(readFileSync(path.join(REPO_ROOT, "config", "devnet.json"), "utf8")) as DevnetConfig;
 }
 
-export type PriceUpdate = {
-  writeAuthority: string;
-  verificationLevel: "Full" | "Partial";
-  numSignatures: number | null;
-  feedId: string;
-  price: bigint;
-  conf: bigint;
-  exponent: number;
-  publishTime: number;
-  prevPublishTime: number;
-  emaPrice: bigint;
-  emaConf: bigint;
-  postedSlot: bigint;
+// ---------------------------------------------------------------------------
+// Prices
+
+/** A price as Pyth publishes it: `price × 10^exponent` USD. */
+export type FeedPrice = { price: bigint; exponent: number };
+
+export type ProUpdate = {
+  /**
+   * The Solana-format signed message: magic, signature, public key, payload
+   * size and payload. It goes into the instruction as `price_message`, and an
+   * ed25519 instruction verifies the same bytes.
+   */
+  message: Buffer;
+  /** When Pyth published the update, in microseconds since the Unix epoch. */
+  timestampUs: bigint;
+  /** USD per unit (for display; floats). */
+  prices: Record<Market, number>;
+  /** The exact mantissa and exponent of each feed. */
+  feeds: Record<Market, FeedPrice>;
+  /** The marks in e6 USD as the program normalises them (floored), for sizing trades. */
+  marksE6: Record<Market, bigint>;
 };
 
-// sha256("account:PriceUpdateV2")[0..8], the Anchor account discriminator.
-const PRICE_UPDATE_V2_DISCRIMINATOR = Buffer.from([34, 241, 35, 99, 157, 126, 244, 205]);
+const REQUEST_TIMEOUT_MS = 10_000;
+
+// Offsets in the Solana-format message (the Pro `solana` format):
+// magic 4 | signature 64 | public key 32 | payload size u16 | payload, whose
+// own magic (4) is followed by the timestamp in microseconds (u64 LE).
+const MESSAGE_PAYLOAD_SIZE_OFFSET = 100;
+const MESSAGE_PAYLOAD_OFFSET = 102;
+const PAYLOAD_TIMESTAMP_OFFSET = MESSAGE_PAYLOAD_OFFSET + 4;
+
+/** The mark of a price in e6 USD, floored as the program does. */
+export function markE6({ price, exponent }: FeedPrice): bigint {
+  const shift = 6 + exponent;
+  return shift >= 0 ? price * 10n ** BigInt(shift) : price / 10n ** BigInt(-shift);
+}
+
+function toNumber({ price, exponent }: FeedPrice): number {
+  return Number(price) * 10 ** exponent;
+}
+
+type LatestPriceResponse = {
+  solana?: { data?: string };
+  parsed?: {
+    timestampUs?: string | number;
+    priceFeeds?: { priceFeedId: number; price?: string | number | null; exponent?: number | null }[];
+  };
+};
+
+async function requestLatestPrice(): Promise<LatestPriceResponse> {
+  loadEnv();
+  const key = requireEnv("PYTH_API_KEY");
+  const { restUrl, feeds } = loadDevnetConfig().pythPro;
+  let response: Response;
+  try {
+    response = await fetch(restUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        priceFeedIds: MARKETS.map((m) => feeds[m]),
+        properties: ["price", "exponent"],
+        formats: ["solana"],
+        channel: "fixed_rate@200ms",
+        jsonBinaryEncoding: "hex",
+        parsed: true,
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new Error(mask(`Pyth Pro request failed: ${(error as Error).message}`));
+  }
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(mask(`Pyth Pro answered HTTP ${response.status}: ${text.slice(0, 200)}`));
+  }
+  try {
+    return JSON.parse(text) as LatestPriceResponse;
+  } catch {
+    throw new Error(mask(`Pyth Pro answered something that is not JSON: ${text.slice(0, 200)}`));
+  }
+}
+
+function toProUpdate(body: LatestPriceResponse): ProUpdate {
+  const hex = body.solana?.data;
+  if (!hex || !/^([0-9a-f]{2})+$/i.test(hex)) throw new Error("Pyth Pro answered without a hex `solana` message");
+  const message = Buffer.from(hex, "hex");
+  if (message.length < MESSAGE_PAYLOAD_OFFSET + 12) throw new Error(`Pyth Pro message is too short (${message.length} bytes)`);
+  if (message.readUInt16LE(MESSAGE_PAYLOAD_SIZE_OFFSET) !== message.length - MESSAGE_PAYLOAD_OFFSET) {
+    throw new Error("Pyth Pro message: the payload size does not match the message length");
+  }
+
+  const rawTimestamp = body.parsed?.timestampUs;
+  if (rawTimestamp === undefined) throw new Error("Pyth Pro answered without `parsed.timestampUs`");
+  const timestampUs = BigInt(rawTimestamp);
+  if (message.readBigUInt64LE(PAYLOAD_TIMESTAMP_OFFSET) !== timestampUs) {
+    throw new Error("Pyth Pro message: the signed timestamp differs from `parsed.timestampUs`");
+  }
+
+  const { feeds: ids } = loadDevnetConfig().pythPro;
+  const feeds = {} as Record<Market, FeedPrice>;
+  for (const market of MARKETS) {
+    const matches = (body.parsed?.priceFeeds ?? []).filter((f) => f.priceFeedId === ids[market]);
+    const entry = matches.length === 1 ? matches[0]! : undefined;
+    if (entry?.price === undefined || entry.price === null || entry.exponent === undefined || entry.exponent === null) {
+      throw new Error(`Pyth Pro answered without a ${market} price (feed ${ids[market]})`);
+    }
+    const price = BigInt(entry.price);
+    if (price <= 0n) throw new Error(`Pyth Pro ${market} price is not positive: ${price}`);
+    feeds[market] = { price, exponent: entry.exponent };
+  }
+  return {
+    message,
+    timestampUs,
+    feeds,
+    prices: { SOL: toNumber(feeds.SOL), BTC: toNumber(feeds.BTC), ETH: toNumber(feeds.ETH) },
+    marksE6: { SOL: markE6(feeds.SOL), BTC: markE6(feeds.BTC), ETH: markE6(feeds.ETH) },
+  };
+}
+
+/** Age of an update in seconds against the local clock (negative if it is ahead). */
+export function ageSecs(update: ProUpdate, nowMs: number = Date.now()): number {
+  return (nowMs * 1000 - Number(update.timestampUs)) / 1e6;
+}
+
+const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Decodes a `PriceUpdateV2` account (pyth-solana-receiver-sdk layout, borsh):
- * 8 discriminator | 32 write_authority | verification_level (tag 0 = Partial
- * with a u8 num_signatures, tag 1 = Full) | feed_id 32 | price i64 | conf u64 |
- * exponent i32 | publish_time i64 | prev_publish_time i64 | ema_price i64 |
- * ema_conf u64 | posted_slot u64.
+ * One `latest_price` request for SOL, BTC and ETH, as a signed Solana-format
+ * message. Fetch it right before the transaction that uses it: the program
+ * accepts a trade price up to 10 s old and a liquidation or checkpoint price up
+ * to 5 s old.
+ *
+ * `notBeforeSecs` is for a checkpoint, whose price must be stamped at or after
+ * its deadline (a Unix time in seconds): if the update is earlier, this waits
+ * out the gap and asks again, at most twice more.
  */
-export function decodePriceUpdateV2(data: Buffer): PriceUpdate {
-  if (!data.subarray(0, 8).equals(PRICE_UPDATE_V2_DISCRIMINATOR)) {
-    throw new Error("account is not a PriceUpdateV2 (discriminator mismatch)");
+export async function fetchProUpdate(options: { notBeforeSecs?: number } = {}): Promise<ProUpdate> {
+  let update = toProUpdate(await requestLatestPrice());
+  if (options.notBeforeSecs === undefined) return update;
+  const notBeforeUs = BigInt(options.notBeforeSecs) * 1_000_000n;
+  for (let attempt = 0; update.timestampUs < notBeforeUs; attempt++) {
+    if (attempt === 2) {
+      throw new Error(`Pyth Pro prices are still before ${options.notBeforeSecs} (latest ${update.timestampUs} us)`);
+    }
+    await sleepMs(Math.min(Number(notBeforeUs - update.timestampUs) / 1000 + 250, 5_000));
+    update = toProUpdate(await requestLatestPrice());
   }
-  let o = 8;
-  const writeAuthority = new PublicKey(data.subarray(o, o + 32)).toBase58();
-  o += 32;
-  const tag = data.readUInt8(o);
-  o += 1;
-  let verificationLevel: "Full" | "Partial";
-  let numSignatures: number | null = null;
-  if (tag === 0) {
-    verificationLevel = "Partial";
-    numSignatures = data.readUInt8(o);
-    o += 1;
-  } else if (tag === 1) {
-    verificationLevel = "Full";
-  } else {
-    throw new Error(`unknown verification level tag ${tag}`);
-  }
-  const feedId = data.subarray(o, o + 32).toString("hex");
-  o += 32;
-  const price = data.readBigInt64LE(o);
-  o += 8;
-  const conf = data.readBigUInt64LE(o);
-  o += 8;
-  const exponent = data.readInt32LE(o);
-  o += 4;
-  const publishTime = Number(data.readBigInt64LE(o));
-  o += 8;
-  const prevPublishTime = Number(data.readBigInt64LE(o));
-  o += 8;
-  const emaPrice = data.readBigInt64LE(o);
-  o += 8;
-  const emaConf = data.readBigUInt64LE(o);
-  o += 8;
-  const postedSlot = data.readBigUInt64LE(o);
-  return {
-    writeAuthority,
-    verificationLevel,
-    numSignatures,
-    feedId,
-    price,
-    conf,
-    exponent,
-    publishTime,
-    prevPublishTime,
-    emaPrice,
-    emaConf,
-    postedSlot,
-  };
+  return update;
+}
+
+// ---------------------------------------------------------------------------
+// The ed25519 verify instruction
+
+/**
+ * The ed25519 instruction that verifies `message`, to sit immediately before
+ * the program instruction that carries it as `price_message`.
+ *
+ * - `programIxIndex`: the index, in the transaction, of that program
+ *   instruction (the ed25519 instruction is at `programIxIndex - 1`).
+ * - `messageOffset`: where the message starts in the program instruction's
+ *   data, i.e. `data.length - message.length` since it is the last argument.
+ *
+ * The instruction's offsets all point into the program instruction's own data,
+ * so the signature that is verified and the bytes the program reads are the
+ * same bytes: signature at `offset + 4`, public key at `+ 68`, payload at
+ * `+ 102`, and every instruction index set to `programIxIndex`.
+ */
+export function ed25519IxFor(message: Buffer, programIxIndex: number, messageOffset: number): TransactionInstruction {
+  return createEd25519Instruction(message, programIxIndex, messageOffset);
 }

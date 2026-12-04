@@ -2,17 +2,20 @@
 // spectator markets, run through every instruction.
 //
 //   npx tsx scripts/smoke.ts --phase setup       no prices needed
-//   npx tsx scripts/smoke.ts --phase preflight   are the three Pyth feeds fresh?
-//   npx tsx scripts/smoke.ts --phase race        needs fresh prices: start, trade
-//   npx tsx scripts/smoke.ts --phase finish      needs fresh prices: checkpoints, claims, markets
+//   npx tsx scripts/smoke.ts --phase preflight   does Pyth Pro answer with a fresh price?
+//   npx tsx scripts/smoke.ts --phase race        start, trade the first stage
+//   npx tsx scripts/smoke.ts --phase finish      checkpoints, claims, markets
 //   npx tsx scripts/smoke.ts                     all of the above, in order
 //
 // Options: --start-in <secs> (default 600), --interval <secs> (180),
 // --checkpoints <n> (2), --new (start a fresh league even if one is unfinished).
 //
-// The race and finish phases need the price pusher running (`npm run pusher`,
-// which needs PYTH_API_KEY): `trade` and `run_checkpoint` read prices younger
-// than 60 s. They exit 2, before spending anything, when a feed is older than 45 s.
+// Prices come from Pyth Pro (PYTH_API_KEY in .env, used here and never sent
+// to a browser): every trade, liquidation and checkpoint fetches a signed update
+// right before it is sent and carries it with an ed25519 verify instruction. The
+// race and finish phases first fetch one update and exit 2, before spending
+// anything, if that fails or the update is 5 s old or more. A price the program
+// refuses as stale is fetched again and the transaction retried.
 //
 // Progress lives in `.keys/smoke-state.json` (git-ignored), next to the player
 // keypairs `.keys/smoke-player-{A,B,C}.json`. Every step checks the chain
@@ -32,6 +35,7 @@ import {
   type TransactionInstruction,
 } from "@solana/web3.js";
 import {
+  ageSecs,
   ALIVE,
   ataOf,
   BN,
@@ -44,6 +48,7 @@ import {
   ensureAtaIx,
   explorerTx,
   fetchPmAmmMarket,
+  fetchProUpdate,
   FINISHED,
   formatSol,
   formatUsdc,
@@ -53,33 +58,36 @@ import {
   LEAGUE_STATUS,
   leaguePda,
   type LeagueAccount,
+  liquidateIxs,
   LIVE,
   loadConfig,
   loadDeployer,
   loadKeypair,
   lpPositionPda,
-  MARKET_INDEX,
   marketAuthorityPda,
   mask,
-  markE6,
   pmAmmMarketAccounts,
   PM_AMM_CU_LIMIT,
   PM_AMM_PROTOCOL_DAO,
-  priceAccounts,
-  readFeeds,
   REGISTRATION,
   requestFaucet,
+  runCheckpointIxs,
   sendIxs,
+  sendPriced,
+  type SendPricedOptions,
   SLOT_STATUS,
   sleep,
+  STALE_PRICE,
   SURVIVOR,
   swapIxs,
   tokenBalance,
   TOKEN_METADATA_PROGRAM_ID,
+  tradeIxs,
   usdcBalance,
   type Config,
   type Market,
   type PerpathonProgram,
+  type ProUpdate,
 } from "./lib/client.ts";
 import { REPO_ROOT } from "./lib/pyth.ts";
 
@@ -90,8 +98,8 @@ import { REPO_ROOT } from "./lib/pyth.ts";
 const KEYS_DIR = process.env.SMOKE_KEYS_DIR ?? path.join(REPO_ROOT, ".keys");
 const STATE_PATH = path.join(KEYS_DIR, "smoke-state.json");
 
-/** Feeds must be younger than this to start the race or a checkpoint. The program accepts 60 s. */
-const PRICE_MAX_AGE_SECS = 45;
+/** The preflight update must be younger than this. A liquidation or a checkpoint accepts 5 s, a trade 10 s. */
+const PRO_MAX_AGE_SECS = 5;
 
 const BUY_IN = 10_000_000n; // 10 mUSDC
 const LP_DEPOSIT = 50_000_000n; // 50 mUSDC per market
@@ -103,7 +111,7 @@ const INITIAL_PRICE_BPS = 3_200;
 const PLAYER_USDC_NEEDED = BUY_IN + SWAP_IN + 5_000_000n;
 const DEPLOYER_USDC_NEEDED = 2n * LP_DEPOSIT + 20_000_000n;
 
-/** A stage counts as active at 10,000 chips of notional; trade 5% over, as the mark moves between reading it and filling. */
+/** A stage counts as active at 10,000 chips of notional; trade 5% over, to be sure of it. */
 const ACTIVE_NOTIONAL_E6 = 10_000_000_000n;
 const TRADE_NOTIONAL_E6 = 10_500_000_000n;
 
@@ -208,6 +216,32 @@ async function send(
   }
 }
 
+/**
+ * Like `send`, for a price-taking instruction: a fresh Pro update for every
+ * attempt, a retry on a refused price, the explorer link and the state entry.
+ * `build` makes the `[ed25519, programIx]` pair from the update.
+ */
+async function sendPricedTx(
+  ctx: Ctx,
+  label: string,
+  payer: Keypair,
+  build: (update: ProUpdate, precedingIxs: number) => Promise<TransactionInstruction[]>,
+  options: SendPricedOptions = {},
+): Promise<{ signature: string; update: ProUpdate }> {
+  try {
+    const result = await sendPriced(ctx.connection, payer, build, {
+      ...options,
+      onRetry: (attempt, reason) => log(`  ${label}: ${reason}; fresh price, try ${attempt + 1}`),
+    });
+    log(`  ${label}: ${explorerTx(result.signature, ctx.config)}`);
+    ctx.state.txs.push({ label, signature: result.signature });
+    saveState(ctx.state);
+    return result;
+  } catch (error) {
+    throw new Error(`${label} failed: ${describeError(error)}`);
+  }
+}
+
 const fetchLeague = (ctx: Ctx): Promise<LeagueAccount> => ctx.program.account.league.fetch(ctx.league);
 
 function chips(value: BN | bigint | number): string {
@@ -231,29 +265,28 @@ function printLeague(league: LeagueAccount): void {
 // ---------------------------------------------------------------------------
 // Prices
 
-/** Prints the age of the three pinned feeds. True if all are fresh enough to trade on. */
-async function pricesFresh(connection: Connection): Promise<boolean> {
-  const readings = await readFeeds(connection);
-  const stale = readings.filter((r) => r.problem !== undefined || r.ageSecs === null || r.ageSecs >= PRICE_MAX_AGE_SECS);
-  for (const r of readings) {
-    const age = r.ageSecs === null ? "unreadable" : `${r.ageSecs}s old`;
-    const verdict = stale.includes(r) ? `STALE${r.problem ? ` (${r.problem})` : ""}` : "ok";
-    log(`  ${r.market}/USD ${r.account.toBase58()}: ${age}, ${verdict}`);
-  }
-  if (stale.length > 0) {
-    log(
-      `\nPrices are stale: ${stale.map((r) => `${r.market} ${r.ageSecs === null ? "unreadable" : `${r.ageSecs}s`}`).join(", ")} ` +
-        `(limit ${PRICE_MAX_AGE_SECS}s).`,
-    );
-    log("Start `npm run pusher` (needs PYTH_API_KEY in .env) and run this again.");
+/** One Pro update must come back and be under PRO_MAX_AGE_SECS old. True if so. */
+async function proFresh(): Promise<boolean> {
+  let update: ProUpdate;
+  try {
+    update = await fetchProUpdate();
+  } catch (error) {
+    log(`  Pyth Pro: ${mask((error as Error).message)}`);
     return false;
   }
-  return true;
+  const age = ageSecs(update);
+  const fresh = age < PRO_MAX_AGE_SECS;
+  log(
+    `  Pyth Pro update ${update.timestampUs} us, ${age.toFixed(2)}s old, ${fresh ? "ok" : "STALE"}: ` +
+      `SOL ${update.prices.SOL}, BTC ${update.prices.BTC}, ETH ${update.prices.ETH}`,
+  );
+  if (!fresh) log(`\nThe update is ${age.toFixed(2)}s old (limit ${PRO_MAX_AGE_SECS}s). Check this machine's clock and run again.`);
+  return fresh;
 }
 
-async function requireFreshPrices(connection: Connection, what: string): Promise<void> {
+async function requireProPrices(what: string): Promise<void> {
   log(`price check before ${what}:`);
-  if (!(await pricesFresh(connection))) throw new Exit(2, `stale prices before ${what}`);
+  if (!(await proFresh())) throw new Exit(2, `no fresh Pyth Pro price before ${what}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -465,7 +498,7 @@ async function setup(ctx: Ctx): Promise<void> {
   ctx.state.done.setup = Date.now();
   saveState(ctx.state);
   log(`\nsetup done. The league starts at ${new Date(ctx.state.startTs * 1000).toISOString()}.`);
-  log("Next, once the price pusher runs:  npx tsx scripts/smoke.ts --phase race");
+  log("Next:  npx tsx scripts/smoke.ts --phase race");
 }
 
 // ---------------------------------------------------------------------------
@@ -478,10 +511,10 @@ function sizeFor(notionalE6: bigint, mark: bigint): bigint {
 
 /** Each alive trader of A and B fills ACTIVE_NOTIONAL_E6+ of notional if the stage does not have it yet. */
 async function tradeStage(ctx: Ctx, label: string): Promise<void> {
-  const readings = await readFeeds(ctx.connection);
   const league = await fetchLeague(ctx);
   for (const [index, plan] of PLAYERS.entries()) {
     if (plan.market === null) continue;
+    const market = plan.market;
     const player = ctx.players[index]!;
     const slot = league.players[index]!;
     if (slot.status !== ALIVE) {
@@ -492,22 +525,28 @@ async function tradeStage(ctx: Ctx, label: string): Promise<void> {
       log(`  ${label}: player ${player.name} already traded ${chips(slot.stageNotional)} chips this stage`);
       continue;
     }
-    const update = readings.find((r) => r.market === plan.market)?.update;
-    if (!update) throw new Error(`no ${plan.market} price`);
-    const size = sizeFor(TRADE_NOTIONAL_E6, markE6(update)) * plan.side;
-    const prices = priceAccounts();
-    const ix = await ctx.program.methods
-      .trade(MARKET_INDEX[plan.market], new BN(size.toString()))
-      .accountsPartial({ player: player.keypair.publicKey, league: ctx.league, ...prices })
-      .instruction();
-    await send(
+    // The size comes from the update that is sent, so the fill is at its mark exactly.
+    let size = 0n;
+    let mark = 0n;
+    const { update } = await sendPricedTx(
       ctx,
-      `${label}: trade ${player.name} ${plan.role} (${plan.market}, size ${size} e6 at ~$${Number(markE6(update)) / 1e6})`,
+      `${label}: trade ${player.name} ${plan.role} (${market})`,
       player.keypair,
-      [ix],
-      [],
-      /StalePrice/,
+      async (update, precedingIxs) => {
+        mark = update.marksE6[market];
+        size = sizeFor(TRADE_NOTIONAL_E6, mark) * plan.side;
+        return tradeIxs(ctx.program, {
+          player: player.keypair.publicKey,
+          league: ctx.league,
+          market,
+          sizeDelta: size,
+          update,
+          precedingIxs,
+        });
+      },
+      { retries: 1 },
     );
+    log(`    ${player.name}: size ${size} e6 at $${Number(mark) / 1e6} (Pro update ${update.timestampUs} us)`);
   }
 }
 
@@ -519,7 +558,6 @@ async function startLeague(ctx: Ctx): Promise<void> {
   }
   const startTs = league.startTs.toNumber();
   await ctx.clock.waitUntil(startTs + 1, "the league start");
-  await requireFreshPrices(ctx.connection, "start_league");
   const ix = await ctx.program.methods.startLeague().accountsPartial({ league: ctx.league }).instruction();
   await send(ctx, "start_league", ctx.deployer, [ix], [], /TooEarly/);
 }
@@ -539,10 +577,37 @@ async function spectate(ctx: Ctx): Promise<void> {
   log(`  spectator C now holds ${formatUsdc(yes)} YES`);
 }
 
+/**
+ * Both traders sit at about 1x, so `liquidate` must refuse slot 0 with
+ * NotLiquidatable. That error comes after the Pro verification, so it shows the
+ * liquidate wiring (accounts, ed25519 index, price window) works on this cluster.
+ */
+async function liquidateProbe(ctx: Ctx): Promise<void> {
+  const league = await fetchLeague(ctx);
+  if (league.status !== LIVE || league.players[0]!.status !== ALIVE) return;
+  try {
+    await sendPriced(
+      ctx.connection,
+      ctx.deployer,
+      (update, precedingIxs) =>
+        liquidateIxs(ctx.program, { cranker: ctx.deployer.publicKey, league: ctx.league, slot: 0, update, precedingIxs }),
+    );
+  } catch (error) {
+    const text = describeError(error);
+    if (/NotLiquidatable/.test(text)) {
+      log("  liquidate slot 0: refused with NotLiquidatable, as it must be for a healthy player (verified price reached the check)");
+      return;
+    }
+    throw new Error(`liquidate probe failed in an unexpected way: ${text}`);
+  }
+  throw new Error("liquidate probe: slot 0 was liquidated, but it is healthy");
+}
+
 async function race(ctx: Ctx): Promise<void> {
   step("race: start the league and trade the first stage");
   await startLeague(ctx);
   await tradeStage(ctx, "stage 1");
+  await liquidateProbe(ctx);
   await spectate(ctx);
   printLeague(await fetchLeague(ctx));
   ctx.state.done.race = Date.now();
@@ -559,18 +624,18 @@ async function checkpoints(ctx: Ctx): Promise<void> {
     if (league.status !== LIVE) return;
     const due = league.stageStartTs.toNumber() + league.checkpointInterval.toNumber();
     await ctx.clock.waitUntil(due + 1, `checkpoint ${league.checkpointsDone + 1}`);
-    await requireFreshPrices(ctx.connection, `checkpoint ${league.checkpointsDone + 1}`);
-    const ix = await ctx.program.methods
-      .runCheckpoint()
-      .accountsPartial({ cranker: ctx.deployer.publicKey, league: ctx.league, ...priceAccounts() })
-      .instruction();
-    await send(ctx, `run_checkpoint ${league.checkpointsDone + 1}/${league.numCheckpoints}`, ctx.deployer, [computeLimitIx(400_000), ix], [], /CheckpointNotDue/);
+    // The price must be stamped at or after the deadline, so it is fetched after it.
+    await sendPricedTx(
+      ctx,
+      `run_checkpoint ${league.checkpointsDone + 1}/${league.numCheckpoints}`,
+      ctx.deployer,
+      (update, precedingIxs) =>
+        runCheckpointIxs(ctx.program, { cranker: ctx.deployer.publicKey, league: ctx.league, update, precedingIxs }),
+      { fetchUpdate: () => fetchProUpdate({ notBeforeSecs: due }), retryOn: new RegExp(`${STALE_PRICE.source}|CheckpointNotDue`) },
+    );
     const after = await fetchLeague(ctx);
     printLeague(after);
-    if (after.status === LIVE) {
-      await requireFreshPrices(ctx.connection, `the trades of stage ${after.checkpointsDone + 1}`);
-      await tradeStage(ctx, `stage ${after.checkpointsDone + 1}`);
-    }
+    if (after.status === LIVE) await tradeStage(ctx, `stage ${after.checkpointsDone + 1}`);
   }
 }
 
@@ -782,7 +847,6 @@ const { values: args } = parseArgs({
     "start-in": { type: "string", default: "600" },
     interval: { type: "string", default: "180" },
     checkpoints: { type: "string", default: "2" },
-    "skip-price-check": { type: "boolean", default: false },
     new: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
@@ -792,9 +856,9 @@ const USAGE = `usage: npx tsx scripts/smoke.ts [--phase setup|preflight|race|fin
          [--start-in <secs>] [--interval <secs>] [--checkpoints <n>] [--new]
 
   setup      fund 3 players, create the league, join, create and seed the 2 spectator markets (no prices needed)
-  preflight  check that the three pinned Pyth feeds are fresh (exit 2 if not)
-  race       start the league, trade the first stage (needs fresh prices)
-  finish     checkpoints, claims, creator fee, settle the markets, sweep (needs fresh prices while a checkpoint is left)
+  preflight  fetch one Pyth Pro update and check it is under 5 s old (exit 2 if not)
+  race       start the league, trade the first stage, a liquidation probe, the spectator's swap
+  finish     checkpoints, claims, creator fee, settle the markets, sweep
   all        setup, race and finish in order (default)`;
 
 const PHASES = ["setup", "preflight", "race", "finish", "all"] as const;
@@ -870,7 +934,7 @@ async function main(): Promise<number> {
 
   if (phase === "preflight") {
     log("price check:");
-    return (await pricesFresh(connection)) ? 0 : 2;
+    return (await proFresh()) ? 0 : 2;
   }
 
   // Race and `all` trade and run checkpoints; finish does too while a checkpoint is left.
@@ -882,11 +946,8 @@ async function main(): Promise<number> {
     const league = await getProgram(connection, deployer).account.league.fetchNullable(leaguePda(deployer.publicKey, state.leagueId));
     needsPrices = league?.status === LIVE || league?.status === REGISTRATION;
   }
-  if (needsPrices && args["skip-price-check"]) {
-    throw new Exit(1, "--skip-price-check only applies to steps that need no prices (setup); this phase trades and runs checkpoints");
-  }
   // The first step, before any SOL or mUSDC is spent.
-  if (needsPrices) await requireFreshPrices(connection, phase === "finish" ? "the checkpoints" : "the race");
+  if (needsPrices) await requireProPrices(phase === "finish" ? "the checkpoints" : "the race");
 
   const ctx = await buildContext(phase, args.new === true);
   const balance = await sol(ctx, ctx.deployer.publicKey);
