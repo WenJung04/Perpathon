@@ -7,6 +7,7 @@
   "scripts": {
     "read-prices": "tsx scripts/read-prices.ts",
     "typecheck": "tsc -p tsconfig.json",
+    "test:scripts": "tsx --test scripts/lib/*.test.ts",
     "faucet": "tsx scripts/faucet.ts",
     "smoke": "tsx scripts/smoke.ts"
   },

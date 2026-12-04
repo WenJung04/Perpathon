@@ -26,9 +26,24 @@ export function requireEnv(name: string): string {
   return value;
 }
 
-/** Hides RPC api keys and the Pyth Pro key anywhere they appear in text. */
+/**
+ * Hides the secrets anywhere they appear in text: the whole `HELIUS_RPC_URL`,
+ * the api key of that URL on its own, any other `api-key=` query value, and
+ * the Pyth Pro key.
+ */
 export function mask(text: string): string {
-  let out = text.replace(/(api-key=)[^&\s"')]+/gi, "$1***");
+  let out = text;
+  const rpcUrl = process.env.HELIUS_RPC_URL;
+  if (rpcUrl && rpcUrl.length >= 8) {
+    out = out.split(rpcUrl).join("<rpc url>");
+    try {
+      const key = new URL(rpcUrl).searchParams.get("api-key");
+      if (key && key.length >= 8) out = out.split(key).join("***");
+    } catch {
+      // not a URL: the whole value was masked above
+    }
+  }
+  out = out.replace(/(api-key=)[^&\s"')]+/gi, "$1***");
   const token = process.env.PYTH_API_KEY;
   if (token && token.length >= 8) out = out.split(token).join("***");
   return out;
@@ -86,7 +101,13 @@ export type ProUpdate = {
   marksE6: Record<Market, bigint>;
 };
 
+const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 const REQUEST_TIMEOUT_MS = 10_000;
+
+/** A Pro request is tried this many times, pausing between the tries. */
+const REQUEST_ATTEMPTS = 3;
+const RETRY_PAUSES_MS = [250, 750];
 
 // Offsets in the Solana-format message (the Pro `solana` format):
 // magic 4 | signature 64 | public key 32 | payload size u16 | payload, whose
@@ -113,37 +134,60 @@ type LatestPriceResponse = {
   };
 };
 
+/**
+ * One `latest_price` call. A network error, a 5xx and a 429 are tried again (up
+ * to REQUEST_ATTEMPTS tries, with a short pause between them). A 4xx, such as a
+ * refused key, is not: asking again cannot help.
+ */
 async function requestLatestPrice(): Promise<LatestPriceResponse> {
   loadEnv();
   const key = requireEnv("PYTH_API_KEY");
   const { restUrl, feeds } = loadDevnetConfig().pythPro;
-  let response: Response;
-  try {
-    response = await fetch(restUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        priceFeedIds: MARKETS.map((m) => feeds[m]),
-        properties: ["price", "exponent"],
-        formats: ["solana"],
-        channel: "fixed_rate@200ms",
-        jsonBinaryEncoding: "hex",
-        parsed: true,
-      }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-  } catch (error) {
-    throw new Error(mask(`Pyth Pro request failed: ${(error as Error).message}`));
+  const body = JSON.stringify({
+    priceFeedIds: MARKETS.map((m) => feeds[m]),
+    properties: ["price", "exponent"],
+    formats: ["solana"],
+    channel: "fixed_rate@200ms",
+    jsonBinaryEncoding: "hex",
+    parsed: true,
+  });
+  for (let attempt = 1; ; attempt++) {
+    const lastTry = attempt >= REQUEST_ATTEMPTS;
+    let response: Response;
+    try {
+      response = await fetch(restUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+        body,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      if (lastTry) throw new Error(mask(`Pyth Pro request failed after ${attempt} tries: ${describeFetchError(error)}`));
+      await sleepMs(RETRY_PAUSES_MS[attempt - 1] ?? 750);
+      continue;
+    }
+    const text = await response.text().catch(() => "");
+    if (response.ok) {
+      try {
+        return JSON.parse(text) as LatestPriceResponse;
+      } catch {
+        throw new Error(mask(`Pyth Pro answered something that is not JSON: ${text.slice(0, 200)}`));
+      }
+    }
+    const retryable = response.status >= 500 || response.status === 429;
+    if (!retryable || lastTry) {
+      const tries = retryable ? ` after ${attempt} tries` : "";
+      throw new Error(mask(`Pyth Pro answered HTTP ${response.status}${tries}: ${text.slice(0, 200)}`));
+    }
+    await sleepMs(RETRY_PAUSES_MS[attempt - 1] ?? 750);
   }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(mask(`Pyth Pro answered HTTP ${response.status}: ${text.slice(0, 200)}`));
-  }
-  try {
-    return JSON.parse(text) as LatestPriceResponse;
-  } catch {
-    throw new Error(mask(`Pyth Pro answered something that is not JSON: ${text.slice(0, 200)}`));
-  }
+}
+
+/** `fetch failed` keeps its reason in `cause`: show both. */
+function describeFetchError(error: unknown): string {
+  const e = error as { message?: string; cause?: { message?: string; code?: string } };
+  const cause = e.cause?.code ?? e.cause?.message;
+  return cause ? `${e.message ?? "error"} (${cause})` : (e.message ?? String(error));
 }
 
 function toProUpdate(body: LatestPriceResponse): ProUpdate {
@@ -187,8 +231,6 @@ function toProUpdate(body: LatestPriceResponse): ProUpdate {
 export function ageSecs(update: ProUpdate, nowMs: number = Date.now()): number {
   return (nowMs * 1000 - Number(update.timestampUs)) / 1e6;
 }
-
-const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * One `latest_price` request for SOL, BTC and ETH, as a signed Solana-format

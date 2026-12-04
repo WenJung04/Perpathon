@@ -387,23 +387,50 @@ export async function sendIxs(
   return signature;
 }
 
+/** Failed status reads in a row that `confirmSignature` puts up with. */
+export const CONFIRM_MAX_READ_FAILURES = 5;
+
 /**
  * Waits for `signature` to reach `confirmed` by asking for its status over
  * HTTP. (`connection.confirmTransaction` subscribes over a websocket that keeps
- * the Node process alive after the script is done.) Throws if the transaction
- * failed, or if the blockhash expired without it landing.
+ * the Node process alive after the script is done.)
+ *
+ * The transaction is already broadcast, so a failed RPC read is not a failed
+ * send: it is tried again, up to CONFIRM_MAX_READ_FAILURES in a row, and the
+ * polling goes on until the blockhash expires. Throws if the transaction
+ * failed, if its blockhash expired without it landing, or if its status cannot
+ * be read (the message says so, and names the signature: it may have landed).
  */
-async function confirmSignature(connection: Connection, signature: string, lastValidBlockHeight: number): Promise<void> {
+export async function confirmSignature(
+  connection: Pick<Connection, "getSignatureStatuses" | "getBlockHeight">,
+  signature: string,
+  lastValidBlockHeight: number,
+  pollMs = 1_000,
+): Promise<void> {
+  let failures = 0;
   for (;;) {
-    const status = (await connection.getSignatureStatuses([signature])).value[0];
-    if (status?.err) throw new Error(`transaction ${signature} failed: ${JSON.stringify(status.err)}`);
-    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") return;
-    if (!status && (await connection.getBlockHeight("confirmed")) > lastValidBlockHeight) {
-      throw new Error(`transaction ${signature} expired: its blockhash is no longer valid and it did not land`);
+    try {
+      const status = (await connection.getSignatureStatuses([signature])).value[0];
+      if (status?.err) throw new TransactionFailed(`transaction ${signature} failed: ${JSON.stringify(status.err)}`);
+      if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") return;
+      if (!status && (await connection.getBlockHeight("confirmed")) > lastValidBlockHeight) {
+        throw new TransactionFailed(`transaction ${signature} expired: its blockhash is no longer valid and it did not land`);
+      }
+      failures = 0;
+    } catch (error) {
+      if (error instanceof TransactionFailed) throw error;
+      if (++failures >= CONFIRM_MAX_READ_FAILURES) {
+        throw new Error(
+          `transaction ${signature} was sent, but its status cannot be read (${mask((error as Error).message)}): check it on the explorer`,
+        );
+      }
     }
-    await sleep(1_000);
+    await sleep(pollMs);
   }
 }
+
+/** A definite answer about a transaction (it failed or expired), as opposed to an RPC read that did not work. */
+class TransactionFailed extends Error {}
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
