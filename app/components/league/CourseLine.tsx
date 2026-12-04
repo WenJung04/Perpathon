@@ -16,7 +16,7 @@ export function CourseLine({ league, nowSecs }: { league: LeagueView; nowSecs: n
   const trackWidth = `${(100 * (n - 1)) / n}%`;
   return (
     <section aria-label="Course" className="area-course rounded-2xl bg-panel px-4 pb-4 pt-5 sm:px-7">
-      <div className="overflow-x-auto">
+      <div role="group" aria-label="Course stops" tabIndex={0} className="overflow-x-auto">
         <div className="relative" style={{ minWidth: `${n * 88}px` }}>
           <div
             aria-hidden="true"
