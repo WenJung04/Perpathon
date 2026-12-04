@@ -378,12 +378,31 @@ export async function sendIxs(
   try {
     signature = await connection.sendRawTransaction(tx.serialize(), { preflightCommitment: "confirmed" });
   } catch (error) {
-    const logs = await (error as { getLogs?: (c: Connection) => Promise<string[]> }).getLogs?.(connection).catch(() => undefined);
-    throw new Error(describeError(Object.assign(error as object, { logs: logs ?? (error as { logs?: string[] }).logs })));
+    // A SendTransactionError has `logs` as a getter only: read it, never assign it.
+    const e = error as { message?: string; logs?: string[]; getLogs?: (c: Connection) => Promise<string[]> };
+    const logs = (await e.getLogs?.(connection).catch(() => undefined)) ?? e.logs;
+    throw new Error(describeError({ message: e.message, logs }));
   }
-  const result = await connection.confirmTransaction({ signature, ...latest }, "confirmed");
-  if (result.value.err) throw new Error(`transaction ${signature} failed: ${JSON.stringify(result.value.err)}`);
+  await confirmSignature(connection, signature, latest.lastValidBlockHeight);
   return signature;
+}
+
+/**
+ * Waits for `signature` to reach `confirmed` by asking for its status over
+ * HTTP. (`connection.confirmTransaction` subscribes over a websocket that keeps
+ * the Node process alive after the script is done.) Throws if the transaction
+ * failed, or if the blockhash expired without it landing.
+ */
+async function confirmSignature(connection: Connection, signature: string, lastValidBlockHeight: number): Promise<void> {
+  for (;;) {
+    const status = (await connection.getSignatureStatuses([signature])).value[0];
+    if (status?.err) throw new Error(`transaction ${signature} failed: ${JSON.stringify(status.err)}`);
+    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") return;
+    if (!status && (await connection.getBlockHeight("confirmed")) > lastValidBlockHeight) {
+      throw new Error(`transaction ${signature} expired: its blockhash is no longer valid and it did not land`);
+    }
+    await sleep(1_000);
+  }
 }
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

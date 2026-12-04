@@ -829,7 +829,7 @@ async function summary(ctx: Ctx): Promise<boolean> {
       log(`  ${short(key)}  ${formatUsdc(BigInt(before))} -> ${formatUsdc(after)}  (${formatUsdc(after - BigInt(before))})`);
     }
   }
-  log(`\n${ctx.state.txs.length} transactions this run; links are in ${path.relative(REPO_ROOT, STATE_PATH)}`);
+  log(`\n${ctx.state.txs.length} transactions for this league; links are in ${path.relative(REPO_ROOT, STATE_PATH)}`);
   if (failures.length > 0) {
     log(`\nSMOKE FAILED:\n  - ${failures.join("\n  - ")}`);
     return false;
