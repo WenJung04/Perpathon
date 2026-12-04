@@ -1,16 +1,50 @@
-// Placeholder home: the lobby (hero, next race, races table) replaces this in the lobby task.
+"use client";
+
+import { useState } from "react";
+import { CreateRaceDialog } from "@/components/lobby/CreateRaceDialog";
+import { GetStarted } from "@/components/lobby/GetStarted";
+import { Hero } from "@/components/lobby/Hero";
+import { HowItWorks } from "@/components/lobby/HowItWorks";
+import { NextRaceCard } from "@/components/lobby/NextRaceCard";
+import { RacesTable } from "@/components/lobby/RacesTable";
+import { useChainClock } from "@/lib/hooks/useChainClock";
+import { useFunds } from "@/lib/hooks/useFunds";
+import { useLeagues } from "@/lib/hooks/useLeagues";
+import { pickNextRace } from "@/lib/races";
+
+/** The lobby: the headline, the next open race, how a race works, every race, and where to get test money. */
 export default function Home() {
+  const { leagues, loading, error, refresh } = useLeagues();
+  const clock = useChainClock({ tickMs: 1000 });
+  const funds = useFunds();
+  const [creating, setCreating] = useState(false);
+
+  // Countdowns and "is registration still open" follow the chain clock, as the program does.
+  const nowSecs = clock.nowSecs();
+  const next = leagues ? pickNextRace(leagues, nowSecs) : null;
+
   return (
-    <main className="mx-auto w-full max-w-[1360px] px-4 py-12 sm:px-8">
-      <h1 className="font-display text-6xl font-extrabold leading-[0.9] tracking-tight sm:text-8xl">
-        Outlast
-        <br />
-        the market.
-      </h1>
-      <p className="mt-6 max-w-[600px] text-lg text-body">
-        Everyone gets the same 10,000 chips. Trade SOL, BTC and ETH with up to 20x. At every checkpoint the
-        bottom quarter is out, and whoever is left splits the pot.
-      </p>
+    <main className="mx-auto flex w-full max-w-[1360px] flex-col gap-12 px-4 pb-14 pt-8 sm:px-8 sm:pt-12">
+      <section aria-label="Intro" className="flex flex-wrap items-center gap-x-14 gap-y-10">
+        <Hero next={next} onCreate={() => setCreating(true)} />
+        <NextRaceCard
+          entry={next}
+          loading={leagues === null}
+          nowSecs={nowSecs}
+          funds={funds}
+          onChanged={() => void refresh()}
+          onCreate={() => setCreating(true)}
+        />
+      </section>
+      <HowItWorks />
+      <RacesTable races={leagues} failed={leagues === null && !loading && error !== null} nowSecs={nowSecs} onCreate={() => setCreating(true)} />
+      <GetStarted funds={funds} />
+      <footer className="flex flex-wrap gap-x-6 gap-y-1.5 text-[13px] text-muted">
+        <span>Prices from Pyth</span>
+        <span>Survival markets on PREDICT&apos;s pm-AMM</span>
+        <span>Solana devnet</span>
+      </footer>
+      {creating && <CreateRaceDialog onClose={() => setCreating(false)} />}
     </main>
   );
 }
