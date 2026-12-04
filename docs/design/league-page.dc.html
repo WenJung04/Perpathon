@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Perpathon league page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1F4FFF}a:hover{color:#0C1633}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #FFC800;outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="min-height:100vh;background:#F3F5FA;color:#0C1633;font-family:'Public Sans',system-ui,sans-serif;font-size:15px;line-height:1.45">
+<header style="background:#0C1633;color:#FFFFFF">
+<div style="max-width:1360px;margin:0 auto;padding:12px 32px;display:flex;flex-wrap:wrap;align-items:center;gap:20px 28px">
+<a href="Lobby.dc.html" style="font-family:'Big Shoulders Display',sans-serif;font-weight:800;font-size:30px;color:#FFFFFF;text-decoration:none;letter-spacing:0.01em">Perpathon</a>
+<nav aria-label="Main" style="display:flex;gap:22px;flex:1 1 auto">
+<a href="Lobby.dc.html" style="color:#C9D3F2;text-decoration:none">Races</a>
+<a href="#" aria-current="page" style="color:#FFFFFF;text-decoration:none;font-weight:600;border-bottom:3px solid #FFC800;padding-bottom:2px">Sprint 12</a>
+<a href="#" style="color:#C9D3F2;text-decoration:none">Stats</a>
+</nav>
+<span style="font-size:13px;color:#0C1633;background:#FFC800;padding:4px 10px;border-radius:999px;font-weight:600">Devnet, play money</span>
+<button type="button" style="background:transparent;color:#FFFFFF;border:1.5px solid #5F74B8;border-radius:8px;padding:9px 14px;font-size:14px;font-weight:600">Get test USDC</button>
+<button type="button" style="background:#1F4FFF;color:#FFFFFF;border:0;border-radius:8px;padding:10px 14px;font-size:14px;font-weight:600"><span class="num">7xKp…Q2mW</span></button>
+</div>
+</header>
+
+<main style="max-width:1360px;margin:0 auto;padding:28px 32px 48px;display:flex;flex-direction:column;gap:24px">
+
+<section aria-label="Race status" style="display:flex;flex-wrap:wrap;gap:24px 48px;align-items:flex-end;justify-content:space-between">
+<div style="flex:1 1 460px;min-width:0">
+<h1 style="margin:0;font-family:'Big Shoulders Display',sans-serif;font-weight:800;font-size:72px;line-height:0.95">Sprint 12</h1>
+<p style="margin:10px 0 18px;max-width:620px;color:#3A4566">Ten-minute stages. At every checkpoint the bottom quarter is out. Whoever is still standing after checkpoint 4 splits the pot by final chips.</p>
+<dl style="margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,auto));gap:4px 36px;justify-content:start">
+<dt style="font-size:13px;color:#5A6480">Buy-in</dt><dt style="font-size:13px;color:#5A6480">Pot</dt><dt style="font-size:13px;color:#5A6480">Still racing</dt><dt style="font-size:13px;color:#5A6480">Your bib</dt>
+<dd class="num" style="margin:0;font-weight:700;font-size:20px">10 mUSDC</dd><dd class="num" style="margin:0;font-weight:700;font-size:20px">240 mUSDC</dd><dd class="num" style="margin:0;font-weight:700;font-size:20px">16 of 24</dd><dd class="num" style="margin:0;font-weight:700;font-size:20px">042</dd>
+</dl>
+</div>
+<div role="timer" aria-label="Checkpoint 3 in 6 minutes 42 seconds" style="text-align:right">
+<p style="margin:0;font-weight:600;color:#3A4566">Checkpoint 3 in</p>
+<p class="num" style="margin:0;font-family:'Big Shoulders Display',sans-serif;font-weight:800;font-size:132px;line-height:0.9;color:#1F4FFF">06:42</p>
+<p style="margin:6px 0 0;font-weight:600;color:#C2261B">4 runners will be cut</p>
+</div>
+</section>
+
+<section aria-label="Course" style="background:#FFFFFF;border-radius:14px;padding:22px 28px 18px;position:relative">
+<div aria-hidden="true" style="position:absolute;left:calc(28px + 10%);right:calc(28px + 10%);top:37px;height:8px;background:repeating-linear-gradient(90deg,#C9D3F2 0 14px,transparent 14px 22px)"></div>
+<div aria-hidden="true" style="position:absolute;left:calc(28px + 10%);width:calc((100% - 56px) * 0.5);top:37px;height:8px;background:#1F4FFF;border-radius:4px"></div>
+<ol style="list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:relative">
+<sc-for list="{{stops}}" as="s" hint-placeholder-count="5">
+<li style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px">
+<span aria-hidden="true" style="{{s.dot}}"></span>
+<span style="font-weight:700">{{s.name}}</span>
+<span class="num" style="font-size:13px;color:#5A6480">{{s.note}}</span>
+</li>
+</sc-for>
+</ol>
+</section>
+
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+
+<section aria-labelledby="lb" style="flex:999 1 620px;min-width:0;background:#FFFFFF;border-radius:14px;padding:22px 0 10px">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;padding:0 24px 14px">
+<h2 id="lb" style="margin:0;font-family:'Big Shoulders Display',sans-serif;font-weight:700;font-size:34px">Leaderboard</h2>
+<p style="margin:0;font-size:13px;color:#5A6480">You count as active once you trade 10,000 chips in a stage. Idle runners go first.</p>
+</div>
+<div style="overflow-x:auto">
+<div style="min-width:820px">
+<div style="display:grid;grid-template-columns:52px 60px minmax(150px,1.3fr) 104px 104px minmax(160px,1fr) 150px;gap:0 14px;padding:8px 24px;font-size:13px;color:#5A6480;border-bottom:1px solid #E1E6F2">
+<span>Rank</span><span>Bib</span><span>Trader</span><span style="text-align:right">Chips</span><span style="text-align:right">Since start</span><span>Stage volume</span><span>Status</span>
+</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="16">
+<sc-if value="{{r.cutBefore}}" hint-placeholder-val="{{false}}">
+<div role="separator" style="margin:6px 0;padding:6px 24px;border-top:3px dashed #C2261B;color:#C2261B;font-weight:700;font-size:13px">Cut line. Below it at 06:42, you are out.</div>
+</sc-if>
+<div style="{{r.rowStyle}}">
+<span class="num" style="font-weight:700">{{r.rank}}</span>
+<span class="num" style="font-family:'Big Shoulders Display',sans-serif;font-weight:700;font-size:20px">{{r.bib}}</span>
+<span class="num">{{r.name}}</span>
+<span class="num" style="text-align:right;font-weight:600">{{r.chips}}</span>
+<span class="num" style="{{r.changeStyle}}">{{r.change}}</span>
+<span style="display:flex;align-items:center;gap:8px"><span aria-hidden="true" style="flex:1;height:8px;background:#E6EAF4;border-radius:4px;overflow:hidden"><span style="{{r.meterStyle}}"></span></span><span class="num" style="font-size:13px;min-width:46px;text-align:right">{{r.vol}}</span></span>
+<span style="{{r.statusStyle}}">{{r.status}}</span>
+</div>
+</sc-for>
+</div>
+</div>
+<p style="margin:10px 24px 0;font-size:13px;color:#5A6480">8 runners are already out. <a href="#">Show them</a></p>
+</section>
+
+<aside style="flex:1 1 340px;display:flex;flex-direction:column;gap:20px;min-width:0">
+
+<section aria-labelledby="tt" style="background:#FFFFFF;border:3px solid #0C1633;border-radius:14px;padding:20px">
+<h2 id="tt" style="margin:0 0 14px;font-family:'Big Shoulders Display',sans-serif;font-weight:700;font-size:30px">Trade</h2>
+<div role="group" aria-label="Market" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px">
+<button type="button" aria-pressed="true" style="border:2px solid #1F4FFF;background:#EEF2FF;color:#0C1633;border-radius:8px;padding:8px 4px;font-weight:700">SOL<br><span class="num" style="font-weight:500;font-size:13px">$142.38</span></button>
+<button type="button" aria-pressed="false" style="border:1.5px solid #D5DBEA;background:#FFFFFF;color:#0C1633;border-radius:8px;padding:8px 4px;font-weight:700">BTC<br><span class="num" style="font-weight:500;font-size:13px">$98,410</span></button>
+<button type="button" aria-pressed="false" style="border:1.5px solid #D5DBEA;background:#FFFFFF;color:#0C1633;border-radius:8px;padding:8px 4px;font-weight:700">ETH<br><span class="num" style="font-weight:500;font-size:13px">$3,912</span></button>
+</div>
+<div role="group" aria-label="Direction" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:14px">
+<button type="button" aria-pressed="true" style="border:0;background:#0E7A45;color:#FFFFFF;border-radius:8px;padding:11px;font-weight:700;font-size:15px">Long</button>
+<button type="button" aria-pressed="false" style="border:1.5px solid #D5DBEA;background:#FFFFFF;color:#C2261B;border-radius:8px;padding:11px;font-weight:700;font-size:15px">Short</button>
+</div>
+<label for="amt" style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">Amount in chips</label>
+<input id="amt" type="text" inputmode="numeric" value="3,800" class="num" style="width:100%;box-sizing:border-box;border:1.5px solid #B9C3DC;border-radius:8px;padding:11px 12px;font-size:18px;font-weight:600;color:#0C1633;font-family:inherit">
+<dl class="num" style="margin:14px 0;display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:14px">
+<dt style="color:#5A6480">Leverage after trade</dt><dd style="margin:0;font-weight:600;text-align:right">1.9x</dd>
+<dt style="color:#5A6480">Liquidation price</dt><dd style="margin:0;font-weight:600;text-align:right">$76.20</dd>
+<dt style="color:#5A6480">Fee</dt><dd style="margin:0;font-weight:600;text-align:right">1.90 chips</dd>
+</dl>
+<button type="button" style="width:100%;border:0;background:#1F4FFF;color:#FFFFFF;border-radius:10px;padding:14px;font-weight:700;font-size:16px">Open long, 3,800 chips</button>
+<p style="margin:10px 0 0;font-size:13px;color:#7A4B00;background:#FFF4CC;border-radius:8px;padding:8px 10px">This trade takes your stage volume to 10,000, so you count as active at checkpoint 3.</p>
+</section>
+
+<section aria-labelledby="yr" style="background:#FFFFFF;border-radius:14px;padding:20px">
+<div style="display:flex;align-items:center;gap:16px;margin-bottom:12px">
+<span aria-hidden="true" class="num" style="font-family:'Big Shoulders Display',sans-serif;font-weight:800;font-size:44px;line-height:1;background:#FFC800;color:#0C1633;padding:6px 12px;border-radius:8px">042</span>
+<div>
+<h2 id="yr" style="margin:0;font-size:17px">Your race</h2>
+<p class="num" style="margin:0;color:#3A4566">Rank 8 of 16, 10,915 chips</p>
+</div>
+</div>
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px">
+<li style="display:flex;align-items:center;gap:10px;border-top:1px solid #E1E6F2;padding-top:8px"><span class="num" style="flex:1">SOL long 14.2 at $139.80</span><span class="num" style="color:#0E7A45;font-weight:600">+36.6</span><button type="button" style="border:1.5px solid #D5DBEA;background:#FFFFFF;border-radius:6px;padding:6px 10px;font-weight:600;color:#0C1633">Close</button></li>
+<li style="display:flex;align-items:center;gap:10px;border-top:1px solid #E1E6F2;padding-top:8px"><span class="num" style="flex:1">BTC short 0.02 at $98,900</span><span class="num" style="color:#0E7A45;font-weight:600">+9.8</span><button type="button" style="border:1.5px solid #D5DBEA;background:#FFFFFF;border-radius:6px;padding:6px 10px;font-weight:600;color:#0C1633">Close</button></li>
+</ul>
+</section>
+
+<section aria-labelledby="bt" style="background:#FFFFFF;border-radius:14px;padding:20px">
+<h2 id="bt" style="margin:0;font-family:'Big Shoulders Display',sans-serif;font-weight:700;font-size:30px">Bet on who survives</h2>
+<p style="margin:4px 0 14px;font-size:13px;color:#5A6480">Each market settles from the race result on-chain. Nobody can override it.</p>
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px">
+<sc-for list="{{markets}}" as="m" hint-placeholder-count="4">
+<li style="display:grid;grid-template-columns:48px 1fr auto;gap:4px 12px;align-items:center">
+<span class="num" style="font-family:'Big Shoulders Display',sans-serif;font-weight:700;font-size:22px">{{m.bib}}</span>
+<span><span class="num" style="display:block;font-size:14px">{{m.name}}</span><span aria-hidden="true" style="display:block;height:6px;background:#E6EAF4;border-radius:3px;margin-top:4px;overflow:hidden"><span style="{{m.bar}}"></span></span></span>
+<span class="num" style="font-weight:700">{{m.yes}}</span>
+<span></span>
+<span style="display:flex;gap:6px;grid-column:2 / 4">
+<button type="button" style="flex:1;border:1.5px solid #1F4FFF;background:#FFFFFF;color:#1F4FFF;border-radius:6px;padding:6px;font-weight:600;font-size:13px">Buy yes</button>
+<button type="button" style="flex:1;border:1.5px solid #D5DBEA;background:#FFFFFF;color:#0C1633;border-radius:6px;padding:6px;font-weight:600;font-size:13px">Buy no</button>
+</span>
+</li>
+</sc-for>
+</ul>
+</section>
+</aside>
+</div>
+
+<footer style="font-size:13px;color:#5A6480;display:flex;flex-wrap:wrap;gap:6px 24px">
+<span>Prices from Pyth</span><span>Survival markets on PREDICT's pm-AMM</span><span>Solana devnet</span>
+</footer>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1660}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dot = (fill, ring) => 'width:22px;height:22px;border-radius:50%;box-sizing:border-box;background:' + fill + ';border:4px solid ' + ring;
+    const stops = [
+      { name: 'Start', note: '24 runners', dot: dot('#1F4FFF', '#1F4FFF') },
+      { name: 'Checkpoint 1', note: '21 left', dot: dot('#1F4FFF', '#1F4FFF') },
+      { name: 'Checkpoint 2', note: '16 left', dot: dot('#1F4FFF', '#1F4FFF') },
+      { name: 'Checkpoint 3', note: 'in 06:42', dot: dot('#FFC800', '#0C1633') },
+      { name: 'Finish', note: 'Pot splits', dot: dot('#FFFFFF', '#C9D3F2') }
+    ];
+    const raw = [
+      [1, '017', '4fTq…9aLc', 14820, 48.2, 31200], [2, '033', 'Bv7N…kd2P', 13950, 39.5, 18400],
+      [3, '008', '9QwE…mm1Z', 12610, 26.1, 12050], [4, '021', 'Hx3r…Te8u', 12240, 22.4, 26900],
+      [5, '005', '2LkA…pQ7v', 11880, 18.8, 10400], [6, '029', 'Ce5W…rT4n', 11320, 13.2, 15700],
+      [7, '011', '8mZo…yB3s', 11010, 10.1, 22300], [8, '042', '7xKp…Q2mW (you)', 10915, 9.2, 6200],
+      [9, '036', 'Wn6D…uu8K', 10480, 4.8, 11900], [10, '014', 'Pa1x…Lf5E', 10120, 1.2, 14300],
+      [11, '027', 'Yt4G…cc9R', 9870, -1.3, 10000], [12, '003', 'Dk8S…ve2W', 9640, -3.6, 17600],
+      [13, '019', 'Mr2B…zz6Q', 9210, -7.9, 12800], [14, '040', 'Gs9F…hh1J', 8770, -12.3, 24100],
+      [15, '023', 'Qe5T…ab3X', 7940, -20.6, 19500], [16, '038', 'Lv1C…nn7Y', 6300, -37.0, 33700]
+    ];
+    const fmt = (n) => n.toLocaleString('en-US');
+    const rows = raw.map(([rank, bib, name, chips, chg, vol]) => {
+      const you = bib === '042';
+      const active = vol >= 10000;
+      const below = rank > 12;
+      const status = !active ? 'Trade ' + fmt(10000 - vol) + ' more' : below ? 'Below the cut' : 'Safe';
+      const statusColor = !active ? '#7A4B00' : below ? '#C2261B' : '#3A4566';
+      return {
+        rank, bib, name, chips: fmt(chips), vol: fmt(vol),
+        change: (chg > 0 ? '+' : chg < 0 ? '−' : '') + Math.abs(chg).toFixed(1) + '%',
+        cutBefore: rank === 13,
+        rowStyle: 'display:grid;grid-template-columns:52px 60px minmax(150px,1.3fr) 104px 104px minmax(160px,1fr) 150px;gap:0 14px;align-items:center;padding:9px 24px;border-bottom:1px solid #EEF1F7;' + (you ? 'background:#FFF4CC;font-weight:600;' : below ? 'background:#FDF3F2;' : ''),
+        changeStyle: 'text-align:right;font-weight:600;color:' + (chg >= 0 ? '#0E7A45' : '#C2261B'),
+        meterStyle: 'display:block;height:100%;width:' + Math.min(100, vol / 100) + '%;background:' + (active ? '#1F4FFF' : '#FFC800'),
+        statusStyle: 'font-size:13px;font-weight:600;color:' + statusColor
+      };
+    });
+    const markets = [
+      { bib: '017', name: '4fTq…9aLc survives', p: 81 },
+      { bib: '042', name: '7xKp…Q2mW (you) survives', p: 38 },
+      { bib: '003', name: 'Dk8S…ve2W survives', p: 47 },
+      { bib: '019', name: 'Mr2B…zz6Q survives', p: 22 }
+    ].map((m) => ({ ...m, yes: 'Yes ' + m.p + '¢', bar: 'display:block;height:100%;width:' + m.p + '%;background:#1F4FFF' }));
+    return { stops, rows, markets };
+  }
+}
+</script>
+</body>
+</html>
