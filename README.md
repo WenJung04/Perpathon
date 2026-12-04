@@ -23,10 +23,11 @@ Versions this repo was set up with:
 | Tool | Version |
 | --- | --- |
 | `anchor --version` | anchor-cli 1.1.2 |
-| `solana --version` | solana-cli 3.1.10 (Agave) |
+| `solana --version` | solana-cli 4.4.2 (Agave); `agave-install init 4.4.2` |
 | `surfpool --version` | 1.9.0 |
-| `cargo build-sbf --version` | solana-cargo-build-sbf 3.1.10, platform-tools v1.52 |
-| `rustc --version` | 1.100.1 (the repo pins 1.89.0 in `rust-toolchain.toml`; rustup fetches it on first build) |
+| `cargo build-sbf --version` | cargo-build-sbf 4.5.0 (from solana-cli 4.4.2), platform-tools v1.57, `--arch v3` |
+| `rustc --version` | 1.100.1 (pinned in `rust-toolchain.toml`; rustup fetches it on first build) |
+| LiteSVM | 0.16 (older versions cannot load an SBPFv3 program) |
 
 ### 2. Build and test
 
@@ -37,8 +38,8 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/build.sh'
 wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/test.sh'
 ```
 
-- `scripts/build.sh` runs `anchor build` (extra arguments pass through), then copies `perpathon.so`, the program keypair, `idl/perpathon.json` and `types/perpathon.ts` into `./target/{deploy,idl,types}/`. It stops if the program keypair is not the one for the program ID in `declare_id!`.
-- `scripts/test.sh` runs `build.sh`, then `cargo test`: the program's unit tests and its LiteSVM integration tests in `programs/perpathon/tests/`. Extra arguments pass through to `cargo test`, e.g. `./scripts/test.sh -p perpathon --test spectator`.
+- `scripts/build.sh` runs `cargo build-sbf --arch v3` (extra arguments pass through) and `anchor idl build`, then copies `perpathon.so`, the program keypair, `idl/perpathon.json` and `types/perpathon.ts` into `./target/{deploy,idl,types}/`. It stops if the program keypair is not the one for the program ID in `declare_id!`.
+- `scripts/test.sh` runs `build.sh`, then `cargo test`: the program's unit tests and its LiteSVM integration tests in `programs/perpathon/tests/`, which load the same SBPFv3 `perpathon.so` that is deployed. Extra arguments pass through to `cargo test`, e.g. `./scripts/test.sh -p perpathon --test spectator`.
 - `anchor run test` runs the same script (`[scripts] test` in `Anchor.toml`). Plain `anchor test` would first run a bare `anchor build` on `/mnt/c`, so don't use it here.
 
 Why scripts: `/mnt/c` is a root-owned mount here, so `llvm-objcopy` (the last step of `anchor build`) cannot write `target/deploy` on it ("Operation not permitted"). The scripts build into `$HOME/perpathon-target` on the Linux filesystem (override with `CARGO_TARGET_DIR`) and copy the results back. Do not run bare `anchor build` or `cargo test` on `/mnt/c`.
@@ -64,7 +65,7 @@ solana program show 2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq -u d
 
 `scripts/deploy.sh` runs `solana program deploy target/deploy/perpathon.so --program-id target/deploy/perpathon-keypair.json` through the `HELIUS_RPC_URL` in `.env` (it never prints the URL). The upgrade authority is the wallet of the Solana CLI config. The program needs about 1 SOL of programdata rent, plus a buffer of the same size that is refunded. A failed deploy leaves its buffer behind: `solana program close --buffers -u d` gets the SOL back.
 
-Devnet (Agave 4.4/4.5) accepts new uploads only as SBPFv3, in the newer ELF format. A build with solana-cli 3.1.10 and platform-tools v1.52 (the default `./scripts/build.sh` output, SBPFv0) is rejected in the last step of the deploy with `Detected sbpf_version required by the executable which are not enabled`. Deploying needs a Solana CLI and platform-tools that build and verify `--arch v3`.
+Devnet (Agave 4.4/4.5) accepts new programs only as SBPFv3, in the newer ELF format; an SBPFv0 upload is rejected in the last step of the deploy with `Detected sbpf_version required by the executable which are not enabled`. So the program is built and deployed with the Agave 4.x Solana CLI (solana-cli 4.4.2; `cargo-build-sbf` 4.x defaults to `--arch v3` with platform-tools v1.57), which `scripts/lib/agave.sh` puts on PATH if it is installed but not active. `build.sh` stops unless the `.so` is SBPFv3 (ELF `e_flags` 3). It calls `cargo build-sbf` directly because anchor-cli 1.1.2 always passes `--tools-version v1.52`, which cannot build v3. The tests need LiteSVM 0.16 (Agave 4.x), which in turn needs a newer host Rust than the 1.89.0 the repo started with, so `rust-toolchain.toml` pins 1.100.1.
 
 ### Run the smoke test
 
