@@ -14,7 +14,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { Connection } from "@solana/web3.js";
 import { confirmSignature, CONFIRM_MAX_READ_FAILURES } from "./client.ts";
-import { fetchProUpdate, mask, REPO_ROOT } from "./pyth.ts";
+import { fetchProUpdate, marksE6, mask, REPO_ROOT } from "./pyth.ts";
 
 const PRO_KEY = "test-pro-key-0123456789";
 const RPC_KEY = "rpc-secret-key-9876543210";
@@ -47,7 +47,7 @@ describe("fetchProUpdate", () => {
     stubFetch([new TypeError("fetch failed"), new TypeError("fetch failed"), 200]);
     const update = await fetchProUpdate();
     assert.equal(calls, 3);
-    assert.ok(update.prices.SOL > 0 && update.marksE6.BTC > 0n);
+    assert.ok(update.prices.SOL > 0 && marksE6(update).BTC > 0n);
   });
 
   it("tries a 503 and a 429 again", async () => {

@@ -76,3 +76,10 @@ cp "$CARGO_TARGET_DIR/deploy/perpathon.so" target/deploy/perpathon.so
 cp "$CARGO_TARGET_DIR/deploy/perpathon-keypair.json" target/deploy/perpathon-keypair.json
 cp "$CARGO_TARGET_DIR/idl/perpathon.json" target/idl/perpathon.json
 cp "$CARGO_TARGET_DIR/types/perpathon.ts" target/types/perpathon.ts
+
+# The browser-safe client (`@perpathon/client`, used by the web app and the scripts) carries its own copy
+# of the IDL and the types, committed, so that nothing reads the git-ignored target/ at run time. Commit
+# the change: a test fails while the copies differ from the build.
+mkdir -p packages/client/src/idl
+cp target/idl/perpathon.json packages/client/src/idl/perpathon.json
+cp target/types/perpathon.ts packages/client/src/idl/perpathon.ts

@@ -25,14 +25,12 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import {
   Connection,
   Keypair,
   LAMPORTS_PER_SOL,
   PublicKey,
   SystemProgram,
-  SYSVAR_RENT_PUBKEY,
   type TransactionInstruction,
 } from "@solana/web3.js";
 import {
@@ -42,7 +40,11 @@ import {
   BN,
   CANCELLED,
   ChainClock,
+  claimCreatorFeeIx,
+  claimIx,
   computeLimitIx,
+  createLeagueIx,
+  createSpectatorMarketIx,
   CUT,
   depositLiquidityIx,
   describeError,
@@ -56,6 +58,7 @@ import {
   getConnection,
   getPmAmmProgram,
   getProgram,
+  joinIx,
   LEAGUE_STATUS,
   leaguePda,
   type LeagueAccount,
@@ -66,12 +69,14 @@ import {
   loadKeypair,
   lpPositionPda,
   marketAuthorityPda,
+  marksE6,
   mask,
   pmAmmMarketAccounts,
   PM_AMM_CU_LIMIT,
   PM_AMM_PROTOCOL_DAO,
   REGISTRATION,
   requestFaucet,
+  resolveSpectatorMarketIx,
   runCheckpointIxs,
   sendIxs,
   sendPriced,
@@ -79,10 +84,11 @@ import {
   SLOT_STATUS,
   sleep,
   STALE_PRICE,
+  startLeagueIx,
   SURVIVOR,
+  sweepIx,
   swapIxs,
   tokenBalance,
-  TOKEN_METADATA_PROGRAM_ID,
   tradeIxs,
   usdcBalance,
   type Config,
@@ -225,7 +231,7 @@ async function sendPricedTx(
   ctx: Ctx,
   label: string,
   payer: Keypair,
-  build: (update: ProUpdate, precedingIxs: number) => Promise<TransactionInstruction[]>,
+  build: (update: ProUpdate, precedingIxs: number) => TransactionInstruction[] | Promise<TransactionInstruction[]>,
   options: SendPricedOptions = {},
 ): Promise<{ signature: string; update: ProUpdate }> {
   try {
@@ -381,19 +387,7 @@ async function createLeague(ctx: Ctx): Promise<void> {
     ...LEAGUE_DEFAULTS,
     marketBudgetLamports: new BN(MARKET_BUDGET_LAMPORTS),
   };
-  const ix = await ctx.program.methods
-    .createLeague(params)
-    .accountsPartial({
-      creator: ctx.deployer.publicKey,
-      league: ctx.league,
-      marketAuthority: ctx.marketAuthority,
-      mint: ctx.config.mint,
-      vault: ataOf(ctx.league),
-      tokenProgram: TOKEN_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .instruction();
+  const ix = createLeagueIx({ creator: ctx.deployer.publicKey, params });
   await send(ctx, `create_league #${state.leagueId} (start ${new Date(state.startTs * 1000).toISOString()})`, ctx.deployer, [
     computeLimitIx(300_000),
     ix,
@@ -408,17 +402,7 @@ async function joinPlayers(ctx: Ctx): Promise<void> {
       log(`  player ${player.name} already joined`);
       continue;
     }
-    const ix = await ctx.program.methods
-      .joinLeague()
-      .accountsPartial({
-        player: player.keypair.publicKey,
-        league: ctx.league,
-        mint: ctx.config.mint,
-        playerToken: ataOf(player.keypair.publicKey),
-        vault: ataOf(ctx.league),
-        tokenProgram: TOKEN_PROGRAM_ID,
-      })
-      .instruction();
+    const ix = joinIx({ player: player.keypair.publicKey, league: ctx.league });
     await send(ctx, `join_league ${player.name}`, player.keypair, [ix]);
   }
 }
@@ -434,26 +418,7 @@ async function createMarkets(ctx: Ctx): Promise<void> {
     const marketId = (ctx.state.marketIds[slot] ??= BigInt(`0x${randomBytes(8).toString("hex")}`).toString());
     saveState(ctx.state);
     const m = pmAmmMarketAccounts(marketId);
-    const ix = await ctx.program.methods
-      .createSpectatorMarket(slot, new BN(marketId), INITIAL_PRICE_BPS)
-      .accountsPartial({
-        creator,
-        league: ctx.league,
-        marketAuthority: ctx.marketAuthority,
-        market: m.market,
-        collateralMint: ctx.config.mint,
-        yesMint: m.yesMint,
-        noMint: m.noMint,
-        pmVault: m.vault,
-        yesMetadata: m.yesMetadata,
-        noMetadata: m.noMetadata,
-        tokenMetadataProgram: TOKEN_METADATA_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        rent: SYSVAR_RENT_PUBKEY,
-        pmAmmProgram: ctx.config.pmAmmProgramId,
-      })
-      .instruction();
+    const ix = createSpectatorMarketIx({ creator, league: ctx.league, slot, marketId, initialPriceBps: INITIAL_PRICE_BPS });
     await send(ctx, `create_spectator_market slot ${slot} (market ${short(m.market)})`, ctx.deployer, [computeLimitIx(PM_AMM_CU_LIMIT), ix]);
   }
 }
@@ -475,7 +440,7 @@ async function seedMarkets(ctx: Ctx): Promise<void> {
       log(`  slot ${slot} market already has the deployer's liquidity`);
       continue;
     }
-    const ix = await depositLiquidityIx(ctx.pmAmm, creator, marketId, LP_DEPOSIT);
+    const ix = depositLiquidityIx({ lp: creator, marketId, amount: LP_DEPOSIT });
     await send(ctx, `deposit_liquidity slot ${slot}: ${formatUsdc(LP_DEPOSIT)} mUSDC`, ctx.deployer, [computeLimitIx(PM_AMM_CU_LIMIT), ix]);
   }
 }
@@ -533,14 +498,13 @@ async function tradeStage(ctx: Ctx, label: string): Promise<void> {
       `${label}: trade ${player.name} ${plan.role} (${market})`,
       player.keypair,
       async (update, precedingIxs) => {
-        mark = update.marksE6[market];
+        mark = marksE6(update)[market];
         size = sizeFor(TRADE_NOTIONAL_E6, mark) * plan.side;
-        return tradeIxs(ctx.program, {
+        return tradeIxs(update, {
           player: player.keypair.publicKey,
           league: ctx.league,
           market,
           sizeDelta: size,
-          update,
           precedingIxs,
         });
       },
@@ -558,7 +522,7 @@ async function startLeague(ctx: Ctx): Promise<void> {
   }
   const startTs = league.startTs.toNumber();
   await ctx.clock.waitUntil(startTs + 1, "the league start");
-  const ix = await ctx.program.methods.startLeague().accountsPartial({ league: ctx.league }).instruction();
+  const ix = startLeagueIx({ league: ctx.league });
   await send(ctx, "start_league", ctx.deployer, [ix], [], /TooEarly/);
 }
 
@@ -571,7 +535,13 @@ async function spectate(ctx: Ctx): Promise<void> {
     log("  the spectator already holds YES of slot 0");
     return;
   }
-  const ixs = await swapIxs(ctx.pmAmm, spectator.publicKey, marketId, ctx.marketAuthority, "usdcToYes", SWAP_IN);
+  const ixs = swapIxs({
+    trader: spectator.publicKey,
+    marketId,
+    marketAuthority: ctx.marketAuthority,
+    direction: "usdcToYes",
+    amountIn: SWAP_IN,
+  });
   await send(ctx, `swap: spectator C buys YES on slot 0 with ${formatUsdc(SWAP_IN)} mUSDC`, spectator, [computeLimitIx(PM_AMM_CU_LIMIT), ...ixs]);
   const yes = await tokenBalance(ctx.connection, ataOf(spectator.publicKey, m.yesMint));
   log(`  spectator C now holds ${formatUsdc(yes)} YES`);
@@ -590,7 +560,7 @@ async function liquidateProbe(ctx: Ctx): Promise<void> {
       ctx.connection,
       ctx.deployer,
       (update, precedingIxs) =>
-        liquidateIxs(ctx.program, { cranker: ctx.deployer.publicKey, league: ctx.league, slot: 0, update, precedingIxs }),
+        liquidateIxs(update, { cranker: ctx.deployer.publicKey, league: ctx.league, slot: 0, precedingIxs }),
     );
   } catch (error) {
     const text = describeError(error);
@@ -638,7 +608,7 @@ async function checkpoints(ctx: Ctx): Promise<void> {
       `run_checkpoint ${league.checkpointsDone + 1}/${league.numCheckpoints}`,
       ctx.deployer,
       (update, precedingIxs) =>
-        runCheckpointIxs(ctx.program, { cranker: ctx.deployer.publicKey, league: ctx.league, update, precedingIxs }),
+        runCheckpointIxs(update, { cranker: ctx.deployer.publicKey, league: ctx.league, precedingIxs }),
       { fetchUpdate: () => fetchProUpdate({ notBeforeSecs: due }), retryOn: new RegExp(`${STALE_PRICE.source}|CheckpointNotDue`) },
     );
     printLeague(await fetchLeague(ctx));
@@ -683,17 +653,7 @@ async function claimAll(ctx: Ctx): Promise<void> {
       continue;
     }
     const before = await usdcBalance(ctx.connection, key);
-    const ix = await ctx.program.methods
-      .claim()
-      .accountsPartial({
-        player: key,
-        league: ctx.league,
-        mint: ctx.config.mint,
-        vault: ataOf(ctx.league),
-        playerToken: ataOf(key),
-        tokenProgram: TOKEN_PROGRAM_ID,
-      })
-      .instruction();
+    const ix = claimIx({ player: key, league: ctx.league });
     await send(ctx, `claim ${player.name} (${SLOT_STATUS[slot.status]})`, player.keypair, [ix]);
     const paid = (await usdcBalance(ctx.connection, key)) - before;
     log(`  player ${player.name} was paid ${formatUsdc(paid)} mUSDC`);
@@ -713,17 +673,7 @@ async function claimCreatorFee(ctx: Ctx): Promise<void> {
   }
   const creator = ctx.deployer.publicKey;
   const before = await usdcBalance(ctx.connection, creator);
-  const ix = await ctx.program.methods
-    .claimCreatorFee()
-    .accountsPartial({
-      creator,
-      league: ctx.league,
-      mint: ctx.config.mint,
-      vault: ataOf(ctx.league),
-      creatorToken: ataOf(creator),
-      tokenProgram: TOKEN_PROGRAM_ID,
-    })
-    .instruction();
+  const ix = claimCreatorFeeIx({ creator, league: ctx.league });
   await send(ctx, "claim_creator_fee", ctx.deployer, [ix]);
   const paid = (await usdcBalance(ctx.connection, creator)) - before;
   log(`  creator fee: ${formatUsdc(paid)} mUSDC`);
@@ -739,16 +689,7 @@ async function resolveMarkets(ctx: Ctx): Promise<void> {
       continue;
     }
     await ctx.clock.waitUntil(market.endTs.toNumber() + 1, `the end of slot ${slot}'s market`);
-    const ix = await ctx.program.methods
-      .resolveSpectatorMarket(slot)
-      .accountsPartial({
-        cranker: ctx.deployer.publicKey,
-        league: ctx.league,
-        marketAuthority: ctx.marketAuthority,
-        market: m.market,
-        pmAmmProgram: ctx.config.pmAmmProgramId,
-      })
-      .instruction();
+    const ix = resolveSpectatorMarketIx({ cranker: ctx.deployer.publicKey, league: ctx.league, slot, marketId: ctx.state.marketIds[slot]! });
     await send(ctx, `resolve_spectator_market slot ${slot}`, ctx.deployer, [computeLimitIx(PM_AMM_CU_LIMIT), ix], [], /MarketNotExpired|0x1773|6003/);
   }
 }
@@ -759,19 +700,7 @@ async function sweep(ctx: Ctx): Promise<void> {
   const hasSource = (await ctx.connection.getAccountInfo(source, "confirmed")) !== null;
   const solBefore = await sol(ctx, creator);
   const feesBefore = await usdcBalance(ctx.connection, creator);
-  const ix = await ctx.program.methods
-    .sweepMarketAuthority()
-    .accountsPartial({
-      creator,
-      league: ctx.league,
-      marketAuthority: ctx.marketAuthority,
-      mint: ctx.config.mint,
-      source: hasSource ? source : null,
-      creatorToken: ataOf(creator),
-      tokenProgram: TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .instruction();
+  const ix = sweepIx({ creator, league: ctx.league, hasSource });
   await send(ctx, "sweep_market_authority", ctx.deployer, [ix]);
   const fees = (await usdcBalance(ctx.connection, creator)) - feesBefore;
   log(`  swept ${formatSol((await sol(ctx, creator)) - solBefore)} SOL and ${formatUsdc(fees)} mUSDC of swap fees`);

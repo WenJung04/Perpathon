@@ -38,7 +38,7 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/build.sh'
 wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/test.sh'
 ```
 
-- `scripts/build.sh` runs `cargo build-sbf --arch v3` (extra arguments pass through) and `anchor idl build`, then copies `perpathon.so`, the program keypair, `idl/perpathon.json` and `types/perpathon.ts` into `./target/{deploy,idl,types}/`. It stops if the program keypair is not the one for the program ID in `declare_id!`.
+- `scripts/build.sh` runs `cargo build-sbf --arch v3` (extra arguments pass through) and `anchor idl build`, then copies `perpathon.so`, the program keypair, `idl/perpathon.json` and `types/perpathon.ts` into `./target/{deploy,idl,types}/`, and the IDL and the types also into `packages/client/src/idl/` (commit them; a test of the client package fails while they differ from the build). It stops if the program keypair is not the one for the program ID in `declare_id!`.
 - `scripts/test.sh` runs `build.sh`, then `cargo test`: the program's unit tests and its LiteSVM integration tests in `programs/perpathon/tests/`, which load the same SBPFv3 `perpathon.so` that is deployed. Extra arguments pass through to `cargo test`, e.g. `./scripts/test.sh -p perpathon --test spectator`.
 - `anchor run test` runs the same script (`[scripts] test` in `Anchor.toml`). Plain `anchor test` would first run a bare `anchor build` on `/mnt/c`, so don't use it here.
 
@@ -56,9 +56,11 @@ The program ID `2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq` comes from a progr
 
 `.env` (git-ignored, see `.env.example`) holds `HELIUS_RPC_URL`, `KEYPAIR_PATH` (the deploy and creator wallet) and `PYTH_API_KEY` (see Pyth Pro below). Install the script dependencies once with `npm install` (Node 24, on Windows).
 
-### Offline tests of the scripts
+### The client package and the offline tests
 
-`npm run test:scripts` (Node's test runner through `tsx`) runs `scripts/lib/retry.test.ts` with a stubbed `fetch` and connection: no network, no key, no SOL. It covers the Pyth Pro request retries (network errors, 5xx and 429 are tried again up to 3 tries, a 4xx is not), the transaction confirmation (failed status reads are tried again, 5 in a row at most, until the blockhash expires) and the masking of the RPC URL and the keys. `npm run typecheck` checks the types of all the scripts.
+The instruction builders, PDAs, account decoding, the committed IDLs and the Pyth Pro fetch live in `packages/client` (`@perpathon/client`, an npm workspace shipped as TypeScript source). It is browser-safe: no `fs`, `dotenv`, `process.env` or `import.meta.dirname`, and the IDLs are committed under `src/idl/`, not read from `target/`. `@perpathon/client/server` has the Pro fetch, which takes the key as an option. `scripts/lib/client.ts` and `scripts/lib/pyth.ts` are thin Node wrappers over it (config and `.env`, keypair files, the faucet, the cluster clock, sending transactions). `npm test -w @perpathon/client` (vitest) checks the builders against the IDL and against Anchor's own output, the ed25519 layout against Pyth's SDK, the Pro retries, and that the package bundles for a browser.
+
+`npm run test:scripts` (Node's test runner through `tsx`) runs `scripts/lib/retry.test.ts` with a stubbed `fetch` and connection: no network, no key, no SOL. It covers the Pyth Pro request retries (network errors, 5xx and 429 are tried again up to 3 tries, a 4xx is not), the transaction confirmation (failed status reads are tried again, 5 in a row at most, until the blockhash expires) and the masking of the RPC URL and the keys. `npm run typecheck` checks the types of the scripts and of the client package.
 
 ### Pyth Pro prices
 
@@ -70,8 +72,8 @@ The program ID `2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq` comes from a progr
 
 How the scripts use it (`scripts/lib/pyth.ts`, `scripts/lib/client.ts`):
 
-- `fetchProUpdate()` makes one request and returns `{ message, timestampUs, prices, ... }`. Scripts fetch only when a transaction needs a price, right before sending it; there is no polling.
-- `tradeIxs`, `liquidateIxs` and `runCheckpointIxs` return `[ed25519Ix, programIx]`. The verify instruction's offsets point into the program instruction's own data (`message offset = data length - message length`), and it must sit directly before the program instruction. Compute-budget instructions go before the pair (`precedingIxs`). All three fit the default 200k compute limit.
+- `fetchProUpdate()` makes one request and returns a serialisable `ProUpdate` (`{ messageHex, timestampUs, prices, feeds }`; `marksE6(update)` gives the exact marks and `messageBytes(update)` the signed bytes). Scripts fetch only when a transaction needs a price, right before sending it; there is no polling.
+- `tradeIxs(update, args)`, `liquidateIxs` and `runCheckpointIxs` are pure and return `[ed25519Ix, programIx]`. The verify instruction's offsets point into the program instruction's own data (`message offset = data length - message length`), and it must sit directly before the program instruction. Compute-budget instructions go before the pair (`precedingIxs`). All three fit the default 200k compute limit.
 - `fetchProUpdate` tries a request up to 3 times on a network error, a 5xx or a 429 (never on a 4xx such as a refused key). `sendPriced` fetches a fresh update before every send and, on `StalePrice`, fetches again and retries (3 times; a trade once).
 - Windows the program enforces: a trade price is at most 10 s old and at most 10 s behind the league's newest; a liquidation or checkpoint price is at most 5 s old and not behind the league's newest; a checkpoint price is also stamped at or after the checkpoint's deadline, so it is fetched after the deadline.
 - Every price transaction carries one ed25519 signature, so its base fee is 10,000 lamports, plus the 1-lamport Pro fee the signer pays to the treasury.

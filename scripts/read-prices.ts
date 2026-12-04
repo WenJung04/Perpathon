@@ -8,7 +8,7 @@
 // Needs PYTH_API_KEY in .env. The key stays on this side: never put it in
 // frontend code.
 import { Connection, PublicKey } from "@solana/web3.js";
-import { ageSecs, fetchProUpdate, loadDevnetConfig, loadEnv, MARKETS, mask } from "./lib/pyth.ts";
+import { ageSecs, fetchProUpdate, loadDevnetConfig, loadEnv, marksE6, MARKETS, mask, messageBytes } from "./lib/pyth.ts";
 
 const MAX_AGE_SECS = 5;
 
@@ -45,16 +45,17 @@ async function checkAccounts(): Promise<boolean> {
 async function main(): Promise<number> {
   loadEnv();
   const update = await fetchProUpdate();
+  const marks = marksE6(update);
   const age = ageSecs(update);
   console.log(
-    `Pyth Pro update at ${update.timestampUs} us (${new Date(Number(update.timestampUs / 1000n)).toISOString()}), ` +
-      `age ${age.toFixed(2)} s, message ${update.message.length} bytes`,
+    `Pyth Pro update at ${update.timestampUs} us (${new Date(Number(BigInt(update.timestampUs) / 1000n)).toISOString()}), ` +
+      `age ${age.toFixed(2)} s, message ${messageBytes(update).length} bytes`,
   );
   for (const market of MARKETS) {
     const feed = update.feeds[market];
     console.log(
-      `${market}/USD  ${formatPrice(feed.price, feed.exponent)}  ` +
-        `(mantissa ${feed.price}, exponent ${feed.exponent}, mark ${update.marksE6[market]} e6)`,
+      `${market}/USD  ${formatPrice(BigInt(feed.price), feed.exponent)}  ` +
+        `(mantissa ${feed.price}, exponent ${feed.exponent}, mark ${marks[market]} e6)`,
     );
   }
   const accountsOk = await checkAccounts();

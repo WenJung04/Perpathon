@@ -1,0 +1,27 @@
+{
+  "name": "@perpathon/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-safe Perpathon client: the committed IDLs, PDAs, account decoding and instruction builders. No fs, dotenv or process.env.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server/pyth.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "^1.2.2",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0"
+  },
+  "devDependencies": {
+    "@pythnetwork/pyth-lazer-solana-sdk": "^0.2.2",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

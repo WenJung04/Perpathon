@@ -4,18 +4,24 @@
   "private": true,
   "type": "module",
   "description": "Perpathon: a perps survival league on Solana. Client scripts and devnet tooling.",
+  "workspaces": [
+    "packages/*",
+    "app"
+  ],
   "scripts": {
     "read-prices": "tsx scripts/read-prices.ts",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @perpathon/client",
     "test:scripts": "tsx --test scripts/lib/*.test.ts",
     "faucet": "tsx scripts/faucet.ts",
-    "smoke": "tsx scripts/smoke.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "test:client": "npm test -w @perpathon/client"
   },
   "engines": {
     "node": ">=24"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
+    "@perpathon/client": "*",
     "@pythnetwork/pyth-lazer-solana-sdk": "^0.2.2",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",

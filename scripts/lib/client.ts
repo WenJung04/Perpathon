@@ -1,52 +1,28 @@
-// Shared client for the Perpathon scripts (smoke test now; the keeper and the
-// backend routes of Plan 2 reuse it): config and IDL loading, the Anchor
-// `Program`, PDA derivations, the pm-AMM accounts, the Pyth Pro price
-// instructions (trade, liquidate, run_checkpoint) and a few transaction helpers.
-//
-// Needs `./scripts/build.sh` to have run once: the IDL and the types come from
-// `target/idl/perpathon.json` and `target/types/perpathon.ts`.
+// Node wrapper of the shared Perpathon client for the scripts (the smoke test now; the keeper of Plan 2
+// reuses it). The instruction builders, PDAs, account decoding, IDLs and constants live in the
+// browser-safe `@perpathon/client`; this file re-exports them and adds what only Node has: config and
+// `.env` loading, keypair files, the faucet call, the cluster clock and sending transactions.
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
-  AnchorProvider,
-  BN,
-  Program,
-  Wallet,
-  type Idl,
-  type IdlAccounts,
-} from "@anchor-lang/core";
+  MINT,
+  PM_AMM_PROGRAM_ID,
+  PROGRAM_ID,
+  STALE_PRICE,
+  type PriceIxs,
+  type ProUpdate,
+} from "@perpathon/client";
 import {
-  createAssociatedTokenAccountIdempotentInstruction,
-  getAssociatedTokenAddressSync,
-  TOKEN_PROGRAM_ID,
-} from "@solana/spl-token";
-import {
-  ComputeBudgetProgram,
   Connection,
   Keypair,
   PublicKey,
   Transaction,
   type TransactionInstruction,
 } from "@solana/web3.js";
-import type { Perpathon } from "../../target/types/perpathon.ts";
-import {
-  ageSecs,
-  ed25519IxFor,
-  fetchProUpdate,
-  loadDevnetConfig,
-  loadEnv,
-  markE6,
-  MARKETS,
-  mask,
-  REPO_ROOT,
-  type FeedPrice,
-  type Market,
-  type ProUpdate,
-} from "./pyth.ts";
+import { fetchProUpdate, loadDevnetConfig, loadEnv, mask } from "./pyth.ts";
 
-export { ageSecs, BN, ed25519IxFor, fetchProUpdate, markE6, mask, MARKETS };
-export type { FeedPrice, Market, ProUpdate };
-export type { Perpathon };
+export { BN } from "@anchor-lang/core";
+export * from "@perpathon/client";
+export { ageSecs, fetchProUpdate, loadDevnetConfig, loadEnv, mask, REPO_ROOT } from "./pyth.ts";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -69,18 +45,31 @@ let cachedConfig: Config | undefined;
 /**
  * `config/devnet.json` plus `.env` (`HELIUS_RPC_URL`; `FAUCET_URL` overrides
  * the faucet). Environment variables that are already set win over `.env`.
+ *
+ * The instruction builders of `@perpathon/client` use the addresses it was built with, so the file must
+ * name the same ones: a mismatch is an error, not a silent wrong address.
  */
 export function loadConfig(): Config {
   if (cachedConfig) return cachedConfig;
   loadEnv();
   const file = loadDevnetConfig();
-  cachedConfig = {
+  const config: Config = {
     rpcUrl: process.env.HELIUS_RPC_URL || "https://api.devnet.solana.com",
     perpathonProgramId: new PublicKey(file.perpathonProgramId),
     pmAmmProgramId: new PublicKey(file.pmAmmProgramId),
     mint: new PublicKey(file.mint),
     faucetUrl: process.env.FAUCET_URL || DEFAULT_FAUCET_URL,
   };
+  for (const [name, fromFile, fromPackage] of [
+    ["perpathonProgramId", config.perpathonProgramId, PROGRAM_ID],
+    ["pmAmmProgramId", config.pmAmmProgramId, PM_AMM_PROGRAM_ID],
+    ["mint", config.mint, MINT],
+  ] as const) {
+    if (!fromFile.equals(fromPackage)) {
+      throw new Error(`config/devnet.json ${name} is ${fromFile.toBase58()}, but @perpathon/client is built for ${fromPackage.toBase58()}`);
+    }
+  }
+  cachedConfig = config;
   return cachedConfig;
 }
 
@@ -103,94 +92,7 @@ export function loadDeployer(): Keypair {
 }
 
 // ---------------------------------------------------------------------------
-// Programs
-
-export type PerpathonProgram = Program<Perpathon>;
-export type LeagueAccount = IdlAccounts<Perpathon>["league"];
-
-function wrap(signer: Keypair | Wallet): Wallet {
-  return signer instanceof Keypair ? new Wallet(signer) : signer;
-}
-
-/** The Perpathon program at the `perpathonProgramId` of `config/devnet.json`. */
-export function getProgram(connection: Connection, wallet: Keypair | Wallet = Keypair.generate()): PerpathonProgram {
-  const idl = JSON.parse(readFileSync(path.join(REPO_ROOT, "target", "idl", "perpathon.json"), "utf8")) as Perpathon;
-  const provider = new AnchorProvider(connection, wrap(wallet), { commitment: "confirmed" });
-  return new Program<Perpathon>({ ...idl, address: loadConfig().perpathonProgramId.toBase58() }, provider);
-}
-
-/** pm-AMM, untyped: only the accounts and instructions the scripts use. */
-export function getPmAmmProgram(connection: Connection, wallet: Keypair | Wallet = Keypair.generate()): Program<Idl> {
-  const idl = JSON.parse(readFileSync(path.join(REPO_ROOT, "idls", "pm_amm.json"), "utf8")) as Idl;
-  const provider = new AnchorProvider(connection, wrap(wallet), { commitment: "confirmed" });
-  return new Program({ ...idl, address: loadConfig().pmAmmProgramId.toBase58() }, provider);
-}
-
-// ---------------------------------------------------------------------------
-// Perpathon PDAs and status names
-
-export const LEAGUE_STATUS = ["REGISTRATION", "LIVE", "FINISHED", "CANCELLED"] as const;
-export const SLOT_STATUS = ["EMPTY", "ALIVE", "LIQUIDATED", "CUT", "SURVIVOR"] as const;
-export const [REGISTRATION, LIVE, FINISHED, CANCELLED] = [0, 1, 2, 3] as const;
-export const [EMPTY, ALIVE, LIQUIDATED, CUT, SURVIVOR] = [0, 1, 2, 3, 4] as const;
-
-/** Market indices of `trade`: SOL 0, BTC 1, ETH 2 (the program maps them to the Pro feed IDs 6, 1, 2). */
-export const MARKET_INDEX: Record<Market, number> = { SOL: 0, BTC: 1, ETH: 2 };
-
-export type U64 = BN | bigint | number | string;
-
-function u64le(value: U64): Buffer {
-  return new BN(value.toString()).toArrayLike(Buffer, "le", 8);
-}
-
-/** `["league", creator, league_id_le]` */
-export function leaguePda(creator: PublicKey, leagueId: U64): PublicKey {
-  return PublicKey.findProgramAddressSync(
-    [Buffer.from("league"), creator.toBuffer(), u64le(leagueId)],
-    loadConfig().perpathonProgramId,
-  )[0];
-}
-
-/** `["mkt_auth", league]`: the data-less PDA that owns the spectator markets. */
-export function marketAuthorityPda(league: PublicKey): PublicKey {
-  return PublicKey.findProgramAddressSync([Buffer.from("mkt_auth"), league.toBuffer()], loadConfig().perpathonProgramId)[0];
-}
-
-// ---------------------------------------------------------------------------
-// Tokens
-
-/** Associated token account of `owner` for `mint` (default mUSDC); `owner` may be a PDA. */
-export function ataOf(owner: PublicKey, mint: PublicKey = loadConfig().mint): PublicKey {
-  return getAssociatedTokenAddressSync(mint, owner, true);
-}
-
-/** Creates `owner`'s ATA for `mint` (default mUSDC) unless it exists. `payer` pays the rent. */
-export function ensureAtaIx(payer: PublicKey, owner: PublicKey, mint: PublicKey = loadConfig().mint): TransactionInstruction {
-  return createAssociatedTokenAccountIdempotentInstruction(payer, ataOf(owner, mint), owner, mint);
-}
-
-/** Balance of a token account in base units; 0 if it does not exist. */
-export async function tokenBalance(connection: Connection, tokenAccount: PublicKey): Promise<bigint> {
-  const info = await connection.getAccountInfo(tokenAccount, "confirmed");
-  if (!info || info.data.length < 72) return 0n;
-  return info.data.readBigUInt64LE(64);
-}
-
-/** mUSDC of `owner`, in base units (6 decimals). */
-export function usdcBalance(connection: Connection, owner: PublicKey): Promise<bigint> {
-  return tokenBalance(connection, ataOf(owner));
-}
-
-export function formatUsdc(baseUnits: bigint): string {
-  const negative = baseUnits < 0n;
-  const abs = negative ? -baseUnits : baseUnits;
-  const frac = (abs % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
-  return `${negative ? "-" : ""}${abs / 1_000_000n}${frac ? `.${frac}` : ""}`;
-}
-
-export function formatSol(lamports: number | bigint): string {
-  return (Number(lamports) / 1e9).toFixed(4);
-}
+// Faucet
 
 export type FaucetResult = { ok: boolean; signature?: string; amount?: number; error?: string };
 
@@ -212,133 +114,6 @@ export async function requestFaucet(wallet: PublicKey, faucetUrl: string = loadC
     throw new Error(`faucet refused ${wallet.toBase58()} (HTTP ${response.status}): ${body.error ?? text.slice(0, 200)}`);
   }
   return body;
-}
-
-// ---------------------------------------------------------------------------
-// pm-AMM
-
-/** Compute-unit limit for transactions that run pm-AMM (the first deposit needs ~630k). */
-export const PM_AMM_CU_LIMIT = 1_400_000;
-
-export function computeLimitIx(units: number): TransactionInstruction {
-  return ComputeBudgetProgram.setComputeUnitLimit({ units });
-}
-
-/** Metaplex Token Metadata: pm-AMM creates the YES/NO token metadata of a market through it. */
-export const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-
-/** The accounts of pm-AMM market `marketId`, all derived from its id. */
-export type MarketAccounts = {
-  market: PublicKey;
-  yesMint: PublicKey;
-  noMint: PublicKey;
-  vault: PublicKey;
-  yesMetadata: PublicKey;
-  noMetadata: PublicKey;
-};
-
-export function pmAmmMarketAccounts(marketId: U64): MarketAccounts {
-  const pm = (...seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, loadConfig().pmAmmProgramId)[0];
-  const metadata = (mint: PublicKey) =>
-    PublicKey.findProgramAddressSync(
-      [Buffer.from("metadata"), TOKEN_METADATA_PROGRAM_ID.toBuffer(), mint.toBuffer()],
-      TOKEN_METADATA_PROGRAM_ID,
-    )[0];
-  const market = pm(Buffer.from("market"), u64le(marketId));
-  const yesMint = pm(Buffer.from("yes_mint"), market.toBuffer());
-  const noMint = pm(Buffer.from("no_mint"), market.toBuffer());
-  return {
-    market,
-    yesMint,
-    noMint,
-    vault: pm(Buffer.from("vault"), market.toBuffer()),
-    yesMetadata: metadata(yesMint),
-    noMetadata: metadata(noMint),
-  };
-}
-
-/** The fields of a pm-AMM market the scripts read. `winningSide`: 0 unresolved, 1 YES, 2 NO. */
-export type PmAmmMarket = { authority: PublicKey; endTs: BN; resolved: boolean; winningSide: number };
-
-export async function fetchPmAmmMarket(pmAmm: Program<Idl>, market: PublicKey): Promise<PmAmmMarket> {
-  const accounts = pmAmm.account as unknown as Record<string, { fetch(address: PublicKey): Promise<unknown> }>;
-  return (await accounts.market!.fetch(market)) as PmAmmMarket;
-}
-
-/** `["lp", market, lp]` */
-export function lpPositionPda(market: PublicKey, lp: PublicKey): PublicKey {
-  return PublicKey.findProgramAddressSync(
-    [Buffer.from("lp"), market.toBuffer(), lp.toBuffer()],
-    loadConfig().pmAmmProgramId,
-  )[0];
-}
-
-/** pm-AMM's protocol DAO: gets half of the 2% swap fee, in mUSDC. */
-export const PM_AMM_PROTOCOL_DAO = new PublicKey("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph");
-
-/** `deposit_liquidity`: `lp` puts `amount` mUSDC into market `marketId`. Its mUSDC ATA must exist. */
-export async function depositLiquidityIx(
-  pmAmm: Program<Idl>,
-  lp: PublicKey,
-  marketId: U64,
-  amount: U64,
-): Promise<TransactionInstruction> {
-  const m = pmAmmMarketAccounts(marketId);
-  return pmAmm.methods
-    .depositLiquidity(new BN(amount.toString()))
-    .accountsPartial({
-      signer: lp,
-      market: m.market,
-      collateralMint: loadConfig().mint,
-      vault: m.vault,
-      userCollateral: ataOf(lp),
-      lpPosition: lpPositionPda(m.market, lp),
-      tokenProgram: TOKEN_PROGRAM_ID,
-    })
-    .instruction();
-}
-
-export type SwapDirection = "usdcToYes" | "usdcToNo" | "yesToUsdc" | "noToUsdc" | "yesToNo" | "noToYes";
-
-/**
- * `swap` on market `marketId`. Instructions before it create what pm-AMM
- * needs and does not create: the trader's YES and NO accounts, the DAO's
- * mUSDC account and the market authority's (it receives half of the fee).
- */
-export async function swapIxs(
-  pmAmm: Program<Idl>,
-  trader: PublicKey,
-  marketId: U64,
-  marketAuthority: PublicKey,
-  direction: SwapDirection,
-  amountIn: U64,
-  minOutput: U64 = 0,
-): Promise<TransactionInstruction[]> {
-  const m = pmAmmMarketAccounts(marketId);
-  const swap = await pmAmm.methods
-    .swap({ [direction]: {} }, new BN(amountIn.toString()), new BN(minOutput.toString()))
-    .accountsPartial({
-      signer: trader,
-      market: m.market,
-      collateralMint: loadConfig().mint,
-      yesMint: m.yesMint,
-      noMint: m.noMint,
-      vault: m.vault,
-      userCollateral: ataOf(trader),
-      userYes: ataOf(trader, m.yesMint),
-      userNo: ataOf(trader, m.noMint),
-      daoUsdc: ataOf(PM_AMM_PROTOCOL_DAO),
-      creatorUsdc: ataOf(marketAuthority),
-      tokenProgram: TOKEN_PROGRAM_ID,
-    })
-    .instruction();
-  return [
-    ensureAtaIx(trader, trader, m.yesMint),
-    ensureAtaIx(trader, trader, m.noMint),
-    ensureAtaIx(trader, PM_AMM_PROTOCOL_DAO),
-    ensureAtaIx(trader, marketAuthority),
-    swap,
-  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -486,88 +261,7 @@ export class ChainClock {
 }
 
 // ---------------------------------------------------------------------------
-// Prices
-
-/** An instruction that takes a Pro price, plus its signed message, ready to be sent. */
-export type PriceIxs = TransactionInstruction[];
-
-/**
- * `[ed25519 verify, programIx]` for a price-taking instruction.
- *
- * The program reads the verify instruction at `its own index - 1`, so the pair
- * must stay adjacent. `precedingIxs` is how many instructions come before the
- * pair in the transaction (a compute-budget instruction, say); the verify
- * instruction's offsets name the program instruction's index, which is
- * `precedingIxs + 1`. The message is the last argument of all three
- * instructions, so it starts at `data.length - message.length`.
- */
-export function withVerifyIx(programIx: TransactionInstruction, message: Buffer, precedingIxs = 0): PriceIxs {
-  const messageOffset = programIx.data.length - message.length;
-  if (messageOffset < 8 || !programIx.data.subarray(messageOffset).equals(message)) {
-    throw new Error("the instruction does not end with the price message");
-  }
-  return [ed25519IxFor(message, precedingIxs + 1, messageOffset), programIx];
-}
-
-type PriceArgs = {
-  /** The Pro update to use; fetched now if omitted. */
-  update?: ProUpdate;
-  /** Instructions that will come before the returned pair in the transaction. */
-  precedingIxs?: number;
-};
-
-/**
- * `trade`: `player` changes its `market` position by `sizeDelta` (base units
- * e6, negative to sell) at the price of the update. The price may be up to
- * 10 s old and 10 s behind the league's newest.
- */
-export async function tradeIxs(
-  program: PerpathonProgram,
-  args: { player: PublicKey; league: PublicKey; market: Market; sizeDelta: U64 } & PriceArgs,
-): Promise<PriceIxs> {
-  const update = args.update ?? (await fetchProUpdate());
-  const ix = await program.methods
-    .trade(MARKET_INDEX[args.market], new BN(args.sizeDelta.toString()), update.message)
-    .accountsPartial({ player: args.player, league: args.league })
-    .instruction();
-  return withVerifyIx(ix, update.message, args.precedingIxs);
-}
-
-/**
- * `liquidate` `slot`. The price must be at most 5 s old and not older than the
- * league's newest, so fetch it right before sending.
- */
-export async function liquidateIxs(
-  program: PerpathonProgram,
-  args: { cranker: PublicKey; league: PublicKey; slot: number } & PriceArgs,
-): Promise<PriceIxs> {
-  const update = args.update ?? (await fetchProUpdate());
-  const ix = await program.methods
-    .liquidate(args.slot, update.message)
-    .accountsPartial({ cranker: args.cranker, league: args.league })
-    .instruction();
-  return withVerifyIx(ix, update.message, args.precedingIxs);
-}
-
-/**
- * `run_checkpoint`. The price must be at most 5 s old, not older than the
- * league's newest, and stamped at or after the checkpoint's deadline: fetch it
- * after the deadline, e.g. `fetchProUpdate({ notBeforeSecs: deadline })`.
- */
-export async function runCheckpointIxs(
-  program: PerpathonProgram,
-  args: { cranker: PublicKey; league: PublicKey } & PriceArgs,
-): Promise<PriceIxs> {
-  const update = args.update ?? (await fetchProUpdate());
-  const ix = await program.methods
-    .runCheckpoint(update.message)
-    .accountsPartial({ cranker: args.cranker, league: args.league })
-    .instruction();
-  return withVerifyIx(ix, update.message, args.precedingIxs);
-}
-
-/** A rejected price: `StalePrice` (6000) from the program. */
-export const STALE_PRICE = /StalePrice|custom program error: 0x1770|"Custom":6000/;
+// Priced transactions
 
 export type SendPricedOptions = {
   /** How many times to fetch a fresh update and send again when the error matches `retryOn`. Default 3 (a trade uses 1). */
@@ -595,7 +289,7 @@ export type SendPricedOptions = {
 export async function sendPriced(
   connection: Connection,
   payer: Keypair,
-  build: (update: ProUpdate, precedingIxs: number) => Promise<PriceIxs>,
+  build: (update: ProUpdate, precedingIxs: number) => PriceIxs | Promise<PriceIxs>,
   options: SendPricedOptions = {},
 ): Promise<{ signature: string; update: ProUpdate }> {
   const { retries = 3, retryOn = STALE_PRICE, fetchUpdate = fetchProUpdate, before = [] } = options;
