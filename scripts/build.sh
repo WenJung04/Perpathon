@@ -83,3 +83,7 @@ cp "$CARGO_TARGET_DIR/types/perpathon.ts" target/types/perpathon.ts
 mkdir -p packages/client/src/idl
 cp target/idl/perpathon.json packages/client/src/idl/perpathon.json
 cp target/types/perpathon.ts packages/client/src/idl/perpathon.ts
+
+# pm-AMM's IDL: `idls/pm_amm.json` is the source of truth (Anchor's `declare_program!(pm_amm)` reads it from there),
+# and the package keeps a committed copy for its Program and instruction builders.
+cp idls/pm_amm.json packages/client/src/idl/pm_amm.json

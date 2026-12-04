@@ -38,7 +38,7 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/build.sh'
 wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/test.sh'
 ```
 
-- `scripts/build.sh` runs `cargo build-sbf --arch v3` (extra arguments pass through) and `anchor idl build`, then copies `perpathon.so`, the program keypair, `idl/perpathon.json` and `types/perpathon.ts` into `./target/{deploy,idl,types}/`, and the IDL and the types also into `packages/client/src/idl/` (commit them; a test of the client package fails while they differ from the build). It stops if the program keypair is not the one for the program ID in `declare_id!`.
+- `scripts/build.sh` runs `cargo build-sbf --arch v3` (extra arguments pass through) and `anchor idl build`, then copies `perpathon.so`, the program keypair, `idl/perpathon.json` and `types/perpathon.ts` into `./target/{deploy,idl,types}/`, and the IDL and the types also into `packages/client/src/idl/` (commit them; a test of the client package fails while they differ from the build). `idls/pm_amm.json` stays at the repo root, where `declare_program!(pm_amm)` reads it; `build.sh` copies it into the package too, and the same test checks the copy is byte-identical. It stops if the program keypair is not the one for the program ID in `declare_id!`.
 - `scripts/test.sh` runs `build.sh`, then `cargo test`: the program's unit tests and its LiteSVM integration tests in `programs/perpathon/tests/`, which load the same SBPFv3 `perpathon.so` that is deployed. Extra arguments pass through to `cargo test`, e.g. `./scripts/test.sh -p perpathon --test spectator`.
 - `anchor run test` runs the same script (`[scripts] test` in `Anchor.toml`). Plain `anchor test` would first run a bare `anchor build` on `/mnt/c`, so don't use it here.
 
