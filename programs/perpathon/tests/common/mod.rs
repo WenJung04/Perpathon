@@ -9,7 +9,7 @@
 
 use {
     anchor_lang::{
-        prelude::{Clock, Pubkey},
+        prelude::{pubkey, Clock, Pubkey},
         solana_program::{
             instruction::{error::InstructionError, Instruction},
             program_option::COption,
@@ -42,15 +42,13 @@ use {
     pyth_solana_receiver_sdk::price_update::{
         FeedId, PriceFeedMessage, PriceUpdateV2, VerificationLevel,
     },
+    solana_account::Account,
     solana_compute_budget_interface::ComputeBudgetInstruction,
     solana_keypair::Keypair,
     solana_message::{Message, VersionedMessage},
-    solana_sdk::{
-        account::Account, native_token::LAMPORTS_PER_SOL, pubkey, sysvar,
-        transaction::TransactionError,
-    },
     solana_signer::Signer,
     solana_transaction::versioned::VersionedTransaction,
+    solana_transaction_error::TransactionError,
     std::{fmt::Debug, mem::size_of, path::PathBuf, sync::Arc},
 };
 
@@ -58,6 +56,8 @@ use {
 pub const MUSDC: Pubkey = pubkey!("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
 pub const MUSDC_DECIMALS: u8 = 6;
 pub const TOKEN_METADATA_ID: Pubkey = pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+
+const LAMPORTS_PER_SOL: u64 = 1_000_000_000;
 
 /// 4 Dec 2026 00:00:00 UTC. LiteSVM's own default clock is 1970.
 pub const START_CLOCK_UNIX_TS: i64 = 1_796_342_400;
@@ -731,7 +731,7 @@ impl TestEnv {
                 token_metadata_program: TOKEN_METADATA_ID,
                 system_program: system_program::ID,
                 token_program: spl_token::ID,
-                rent: sysvar::rent::ID,
+                rent: pubkey!("SysvarRent111111111111111111111111111111111"),
                 pm_amm_program: pm_amm::ID,
             }
             .to_account_metas(None),
