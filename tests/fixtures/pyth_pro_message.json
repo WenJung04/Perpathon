@@ -1,0 +1,26 @@
+{
+  "parsed": {
+    "timestampUs": "1796364519600000",
+    "priceFeeds": [
+      {
+        "priceFeedId": 6,
+        "price": "6701142690",
+        "exponent": -8
+      },
+      {
+        "priceFeedId": 1,
+        "price": "5175447598651",
+        "exponent": -8
+      },
+      {
+        "priceFeedId": 2,
+        "price": "155499798000",
+        "exponent": -8
+      }
+    ]
+  },
+  "solana": {
+    "encoding": "hex",
+    "data": "b9011a82d66144520a8d2212bbf50660743e3340b2525d02ed93de4871bad67cb6aa8a3e607031d32a714547d9e60d5ea9cac458a597c26c3b2cc66588923bc16918870080efc1f480c5615af3fb673d42287e993da9fbc3506b6e41dfa32950820c2e6c410075d3c79380ef13b5c86106000303060000000200a2526b8f0100000004f8ff0100000002003b36b700b504000004f8ff020000000200f09d82342400000004f8ff"
+  }
+}

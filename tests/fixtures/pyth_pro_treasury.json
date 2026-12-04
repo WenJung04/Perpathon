@@ -1,0 +1,14 @@
+{
+  "pubkey": "opsLibxVY7Vz5eYMmSfX8cLFCFVYTtH6fr6MiifMpA7",
+  "account": {
+    "lamports": 27055877194,
+    "data": [
+      "",
+      "base64"
+    ],
+    "owner": "11111111111111111111111111111111",
+    "executable": false,
+    "rentEpoch": 18446744073709551615,
+    "space": 0
+  }
+}
