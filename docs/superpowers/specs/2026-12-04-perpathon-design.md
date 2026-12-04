@@ -62,14 +62,14 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
 
 ```
  Browser (Next.js, Phantom/Solflare)
-   ├─ perpathon program (Anchor 1.0, devnet) ── reads ──> Pyth price accounts (devnet)
+   ├─ perpathon program (Anchor 1.0, devnet) ── CPI ──> Pyth Pro verifier (signed prices in each tx)
    │      └─ CPI ──> PREDICT pm-AMM (GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y)
    ├─ @pm-amm/sdk (spectators buy/sell YES/NO, claim)
    └─ PREDICT faucet API (mUSDC)
- Keeper (Node/TS, Railway or local): price pusher, liquidation scan, checkpoint triggers, market create/settle
+ Keeper (Node/TS, Railway or local): Pyth Pro price fetch, liquidation scan, checkpoint triggers, market create/settle
 ```
 
-**On-chain program `perpathon`** (Rust, Anchor 1.0 via `avm`, crate `pyth-solana-receiver-sdk` 2.x)
+**On-chain program `perpathon`** (Rust, Anchor 1.0 via `avm`, crates `pyth-lazer-solana-contract` 0.10 for the Pyth Pro CPI and `pyth-lazer-protocol` 0.46 for its payload)
 - `League` (zero-copy PDA `["league", creator, league_id]`):
   - params (buy-in, start time, interval, number of checkpoints, cut bps, max leverage, maintenance bps, creator fee bps, mint)
   - status (Registration / Live / Finished / Cancelled)
@@ -80,24 +80,29 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
 - The vault is an associated token account owned by the League PDA.
 - `market_authority`: a separate PDA `["mkt_auth", league]` that holds no data. It signs as creator, payer and resolver for the pm-AMM calls. It also owns a mUSDC token account (its ATA, which clients create before the first swap), where pm-AMM pays the market creator's share of swap fees. The creator funds it with SOL at `create_league`: each market costs about 0.0392 SOL of rent, so 8 markets need about 0.32 SOL (8 × 0.0392 plus the PDA's own rent floor of about 0.0009 SOL). `sweep_market_authority` pays the creator the fees at any time, and the leftover SOL once the league is finished or cancelled. Markets still settle after that, because resolving needs no SOL.
 - **Instructions:**
-  - `create_league`, `join_league`, `trade(market, size_delta)`, `liquidate(slot)`
-  - `run_checkpoint()`: anyone can trigger it once it's due; the last one finalizes the league
+  - `create_league`, `join_league`, `trade(market, size_delta, price_message)`, `liquidate(slot, price_message)`
+  - `run_checkpoint(price_message)`: anyone can trigger it once it's due; the last one finalizes the league
   - `claim()`: survivor payout, or refund when cancelled; `claim_creator_fee`
   - `create_spectator_market(slot, market_id)`: our program calls pm-AMM's `initialize_market`, signed by `market_authority`
   - `resolve_spectator_market(slot)`: our program calls pm-AMM's `resolve_market` with YES if the player survived, otherwise NO
   - `sweep_market_authority()`: creator only; pays the creator the `market_authority` PDA's fee balance (at any time) and its SOL (once the league is finished or cancelled)
   - The pm-AMM interface is generated with `declare_program!(pm_amm)` from `idls/pm_amm.json`.
-- **Prices:**
-  - **Primary:** run Pyth's open-source price pusher (a Hermes API key from Pyth is needed) to keep the SOL, BTC and ETH feed accounts on devnet fresh every 5–10 s. The program reads them with `get_price_no_older_than(clock, 60, feed_id)`.
-  - The program accepts only those feed accounts: the Pyth push oracle's shard-0 PDAs (`[shard_id_le, feed_id]` of `pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT`), pinned by address, so a caller cannot choose which update marks a trade, a liquidation or a checkpoint.
-  - **Fallback A:** post a signed update inside each transaction with `@pythnetwork/pyth-solana-receiver`. With pinned accounts, this means pushing the update to those feed accounts (anyone can) in the same transaction.
-  - **Fallback B:** a price account written by our keeper, documented as a hackathon shortcut. This would need the pinned addresses changed in the program.
+- **Prices (Pyth Pro signed prices, ruling R30, 5 Dec):** Pyth's Hermes service (behind the push-oracle feed accounts used before) refuses our API key; Pyth Pro works with it.
+  - Off chain, the keeper or a backend route fetches a signed update with `POST https://pyth-lazer.dourolabs.app/v1/latest_price` (feeds SOL = 6, BTC = 1, ETH = 2; properties `price` and `exponent`; format `solana`). The API key stays server-side; it never reaches a browser.
+  - `trade`, `liquidate` and `run_checkpoint` take the update's `solana` bytes as their last argument, `price_message: Vec<u8>`. The instruction immediately before must be the ed25519 program's verification of that message, with all three offsets pointing into the program instruction's own data: the message starts `data.len() - message.len()` bytes in.
+  - The program CPIs `verify_message` on the Pyth Pro program `pytd2yyk641x7ak7mkaasSJVXh6YYZnC7wTmtgAyxPt`. It passes the instruction's signer (writable; it pays Pro's fee, 1 lamport), the pinned storage `3rdJbqfnagQ4yx9HXJViD4zc4xpiSqmFsKpPuSCQVyQL`, the pinned treasury that storage names (devnet: `opsLibxVY7Vz5eYMmSfX8cLFCFVYTtH6fr6MiifMpA7`), the system program and the instructions sysvar. Pyth Pro checks that the ed25519 instruction verified exactly the bytes the program passed, located in this instruction, and that an unexpired trusted signer in its storage signed them. The program parses only the payload Pro returns.
+  - Freshness: the message timestamp may be at most 10 s older than the cluster clock and at most 5 s ahead of it (the clock can trail real time). Otherwise `StalePrice`.
+  - Forward-only per league: `League.last_price_ts_us`, carved out of the reserved space (0 for leagues created before it), holds the newest price time the league has used. A message more than 2 s older is refused (`StalePrice`); otherwise the field moves to the later of the two. A caller cannot mark a fill, a liquidation or a checkpoint with an older price than the league has already seen; the 2 s grace lets near-simultaneous transactions from two traders both land.
+  - Feeds 6, 1 and 2 must all be present, each once, with a price and an exponent (`WrongPriceFeed`), and positive after normalising to e6 (`InvalidPrice`). A message with no verify instruction before it, or a payload that does not parse, is `InvalidPriceMessage`.
+  - Compute, Pro verification included (LiteSVM): `trade` about 24k CU, `liquidate` about 22k, `run_checkpoint` with 48 players at most about 98k. All fit the 200k default, so clients need no compute budget instruction.
+  - The push-oracle feed accounts and `pyth-solana-receiver-sdk` are gone.
+  - **Fallback:** a price account written by our keeper, documented as a hackathon shortcut. This would need a program change.
 - **Trading cut-off:** trades are rejected once `now ≥` the next checkpoint time, until the checkpoint has run.
 
 **Keeper** (TypeScript, Node, `@anchor-lang/core` + `@solana/web3.js`)
-- Every ~5 s: run the price pusher, simulate equities and trigger `liquidate`, trigger `run_checkpoint` when due, create spectator markets when a league goes live (plus a 50 mUSDC `deposit_liquidity` through the SDK), and settle markets after the finish.
+- Every ~5 s: fetch a Pyth Pro update, simulate equities and trigger `liquidate`, trigger `run_checkpoint` when due, create spectator markets when a league goes live (plus a 50 mUSDC `deposit_liquidity` through the SDK), and settle markets after the finish.
 
-**Frontend** (Next.js App Router + TypeScript + Tailwind, `@solana/wallet-adapter` with Phantom and Solflare, `@pm-amm/sdk`, `lightweight-charts`, live prices from the Pyth Hermes stream)
+**Frontend** (Next.js App Router + TypeScript + Tailwind, `@solana/wallet-adapter` with Phantom and Solflare, `@pm-amm/sdk`, `lightweight-charts`, live prices from a backend route that fetches Pyth Pro, since the key stays server-side)
 - `/` lobby: live and upcoming leagues, "Create league" with Sprint/Marathon presets, a one-click "Get test USDC" faucet, and a devnet SOL faucet link.
 - `/league/[id]`:
   - countdown to the next checkpoint, with the cut line shown
@@ -113,7 +118,7 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
 
 **Infrastructure:**
 - RPC: Helius free developer plan (a hackathon perk), with OrbitFlare as backup.
-- Hosting: the frontend on Vercel; the keeper and price pusher on Railway, or on the laptop during events.
+- Hosting: the frontend on Vercel; the keeper on Railway, or on the laptop during events.
 
 **Dev environment on Windows:**
 - Install WSL2 Ubuntu, then rustup, the Agave Solana CLI, `avm install` Anchor 1.0, Node 20+ with pnpm, and Surfpool.
@@ -124,7 +129,7 @@ We differ on four points: anyone can start a league, the rules are enforced on-c
 programs/perpathon/src/{lib.rs,state.rs,math.rs,errors.rs,instructions/*.rs}
 idls/pm_amm.json            # vendored pm-AMM IDL (MIT) for declare_program!
 tests/                      # LiteSVM unit + Surfpool integration
-keeper/                     # TS keeper + price pusher config
+keeper/                     # TS keeper (fetches Pyth Pro prices)
 app/                        # Next.js frontend
 scripts/                    # seed-league, verify-resolution, stats
 docs/superpowers/specs/2026-12-04-perpathon-design.md
@@ -195,14 +200,14 @@ Never cut: the end-to-end league flow, spectator markets, and the devnet live ru
 | Risk | Fallback |
 |---|---|
 | A PDA can't act as pm-AMM creator or resolver (unread handler checks, payer constraints) | The keeper wallet creates and settles markets; a public `verify-resolution` script proves each result from league state |
-| No Pyth feeds on devnet, or no Hermes key | Post updates inside each transaction (Fallback A), or a keeper-written price account (Fallback B) |
+| No Pyth feeds on devnet, or no Hermes key (happened: Hermes refused the key) | Pyth Pro signed prices verified on chain (R30); if Pro fails too, a keeper-written price account |
 | Running out of devnet SOL | Several faucets; keep the program small; fund the keeper wallet first |
 | All trades lock the single League account | Fine at hackathon scale (48 players); note sharding per player as future work |
 | Players camp in cash | Idle players (under 1× the stack of notional traded in the stage) are cut first; trades under 100 chips are rejected |
 | A learning-curve blowup on day 1 | Strict cut order in §4; tests A and B come before any feature work |
 
 ## 8. Verification
-- **Unit (LiteSVM, crafted price accounts):**
+- **Unit (LiteSVM, the Pyth Pro verifier and its storage dumped from devnet, prices signed by a test key added to the storage's trusted signers, plus one real Pyth message):**
   - long/short PnL, average entry and flips
   - margin rejection above 20x
   - liquidation threshold
@@ -228,7 +233,7 @@ Never cut: the end-to-end league flow, spectator markets, and the devnet live ru
   - a single zero-copy League account with at most 48 players
   - mUSDC as collateral
   - web3.js v1 + `@anchor-lang/core` as the client stack
-  - Pyth price pusher as the primary price source
+  - Pyth price pusher as the primary price source (replaced on 5 Dec by Pyth Pro signed prices verified on chain, ruling R30)
   - at most 8 featured spectator markets
   - Vercel and Railway for hosting
   - WSL2 for development
