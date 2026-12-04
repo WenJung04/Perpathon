@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "read-prices": "tsx scripts/read-prices.ts",
-    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @perpathon/client",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @perpathon/client && npm run typecheck -w @perpathon/app",
     "test:scripts": "tsx --test scripts/lib/*.test.ts",
     "faucet": "tsx scripts/faucet.ts",
     "smoke": "tsx scripts/smoke.ts",

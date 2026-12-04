@@ -1,0 +1,84 @@
+import { render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The header reads the current path and routes to the faucet; neither exists outside the app router.
+const nav = vi.hoisted(() => ({ pathname: "/", push: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => nav.pathname,
+  useRouter: () => ({ push: nav.push }),
+}));
+
+import { Providers } from "@/components/Providers";
+import { SiteHeader } from "@/components/SiteHeader";
+
+function renderHeader(pathname = "/") {
+  nav.pathname = pathname;
+  return render(
+    <Providers>
+      <SiteHeader />
+    </Providers>,
+  );
+}
+
+describe("SiteHeader", () => {
+  beforeEach(() => {
+    nav.pathname = "/";
+    nav.push.mockClear();
+  });
+
+  it("renders the Perpathon wordmark as the link home", () => {
+    renderHeader();
+    const home = screen.getByRole("link", { name: "Perpathon" });
+    expect(home).toHaveAttribute("href", "/");
+    expect(home).toHaveClass("font-display");
+  });
+
+  it("renders the Races and Stats links in the main nav", () => {
+    renderHeader();
+    const main = screen.getByRole("navigation", { name: "Main" });
+    expect(within(main).getByRole("link", { name: "Races" })).toHaveAttribute("href", "/");
+    expect(within(main).getByRole("link", { name: "Stats" })).toHaveAttribute("href", "/stats");
+  });
+
+  it("underlines the current nav item in finish yellow", () => {
+    renderHeader("/");
+    const races = screen.getByRole("link", { name: "Races" });
+    const stats = screen.getByRole("link", { name: "Stats" });
+    expect(races).toHaveAttribute("aria-current", "page");
+    expect(races.querySelector("span")).toHaveClass("border-finish");
+    expect(stats).not.toHaveAttribute("aria-current");
+    expect(stats.querySelector("span")).not.toHaveClass("border-finish");
+  });
+
+  it("moves the underline to Stats on the stats page", () => {
+    renderHeader("/stats");
+    expect(screen.getByRole("link", { name: "Stats" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Races" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps Races as the current section on a league page", () => {
+    renderHeader("/league/7xKpQ2mW");
+    expect(screen.getByRole("link", { name: "Races" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("link", { name: "Stats" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("shows the devnet pill", () => {
+    renderHeader();
+    const pill = screen.getByText("Devnet, play money");
+    expect(pill).toHaveClass("bg-finish", "text-ink");
+  });
+
+  it("has a Get test USDC button", async () => {
+    renderHeader();
+    const button = screen.getByRole("button", { name: "Get test USDC" });
+    expect(button).toHaveAttribute("type", "button");
+    button.click();
+    expect(nav.push).toHaveBeenCalledWith("/#get-started");
+  });
+
+  it("has a wallet button that offers to connect when no wallet is connected", () => {
+    renderHeader();
+    const wallet = screen.getByRole("button", { name: "Connect wallet" });
+    expect(wallet).toHaveClass("bg-course");
+  });
+});

@@ -1,0 +1,292 @@
+@import "tailwindcss";
+
+/*
+ * Race-day design system. The palette, type and rules come from the Claude Design canvas
+ * (docs/design/*.dc.html). Tokens are Tailwind theme values, so they are classes:
+ *   bg-ground  bg-panel  text-ink  bg-ink  bg-course  text-course  bg-finish  text-long  text-short  text-muted
+ *   font-display (Big Shoulders Display, headings and big numerals)  font-sans (Public Sans, text)
+ * Numbers use tabular figures: put `num` (or Tailwind's `tabular-nums`) on anything that ticks.
+ */
+@theme {
+  --color-ink: #0c1633; /* navy: header, text, outlines */
+  --color-course: #1f4fff; /* course blue: primary actions, the timer */
+  --color-finish: #ffc800; /* finish yellow: the pill, current-nav underline, focus ring */
+  --color-ground: #f3f5fa; /* page background */
+  --color-panel: #ffffff; /* cards and tables */
+  --color-long: #0e7a45; /* long / gains */
+  --color-short: #c2261b; /* short / losses / the cut line */
+  --color-muted: #5a6480; /* labels and captions */
+
+  /* Supporting tones taken from the canvas. */
+  --color-body: #3a4566; /* secondary body text */
+  --color-line: #e1e6f2; /* table rules */
+  --color-rule: #b9c3dc; /* input and quiet-button borders */
+  --color-mist: #c9d3f2; /* links and rails on the navy header */
+  --color-rail: #5f74b8; /* outline buttons on the navy header */
+}
+
+@theme inline {
+  --font-display: var(--font-big-shoulders), "Arial Narrow", sans-serif;
+  --font-sans: var(--font-public-sans), system-ui, sans-serif;
+}
+
+@utility num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Base rules live in the base layer so Tailwind utilities (text-white on a link...) can override them. */
+@layer base {
+  html {
+    background: var(--color-ground);
+  }
+
+  body {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+
+  button {
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  a {
+    color: var(--color-course);
+  }
+
+  a:hover {
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-finish);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * The wallet modal. The stock stylesheet of @solana/wallet-adapter-react-ui is not imported (it pulls DM Sans
+ * from Google and is dark purple); these rules restyle its class names in the race-day palette.
+ */
+.wallet-adapter-button {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.wallet-adapter-button:not([disabled]):hover {
+  background: #eef2ff;
+}
+
+.wallet-adapter-button[disabled] {
+  background: var(--color-line);
+  color: var(--color-muted);
+}
+
+.wallet-adapter-button-start-icon,
+.wallet-adapter-button-end-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+.wallet-adapter-button-start-icon {
+  margin-right: 12px;
+}
+
+.wallet-adapter-button-end-icon {
+  margin-left: 12px;
+}
+
+.wallet-adapter-button-start-icon img,
+.wallet-adapter-button-end-icon img {
+  width: 28px;
+  height: 28px;
+}
+
+.wallet-adapter-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1040;
+  overflow-y: auto;
+  opacity: 0;
+  background: color-mix(in srgb, var(--color-ink) 60%, transparent);
+  transition: opacity linear 150ms;
+}
+
+.wallet-adapter-modal.wallet-adapter-modal-fade-in {
+  opacity: 1;
+}
+
+.wallet-adapter-modal-overlay {
+  position: fixed;
+  inset: 0;
+}
+
+.wallet-adapter-modal-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 2rem);
+  margin: 1rem;
+}
+
+@media (min-width: 640px) {
+  .wallet-adapter-modal-container {
+    min-height: calc(100vh - 6rem);
+    margin: 3rem;
+  }
+}
+
+.wallet-adapter-modal-wrapper {
+  position: relative;
+  z-index: 1050;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  max-width: 400px;
+  overflow: hidden;
+  border: 3px solid var(--color-ink);
+  border-radius: 16px;
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+.wallet-adapter-modal-wrapper .wallet-adapter-button {
+  width: 100%;
+}
+
+.wallet-adapter-modal-title {
+  margin: 0;
+  padding: 44px 56px 20px 24px;
+  align-self: stretch;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--color-ink);
+}
+
+.wallet-adapter-modal-button-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-ground);
+}
+
+.wallet-adapter-modal-button-close svg {
+  fill: var(--color-muted);
+}
+
+.wallet-adapter-modal-button-close:hover svg {
+  fill: var(--color-ink);
+}
+
+.wallet-adapter-modal-list {
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 0 12px;
+  list-style: none;
+  box-sizing: border-box;
+}
+
+.wallet-adapter-modal-list .wallet-adapter-button {
+  font-size: 17px;
+}
+
+.wallet-adapter-modal-list .wallet-adapter-button span {
+  margin-left: auto;
+  color: var(--color-long);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wallet-adapter-modal-list-more {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  min-height: 44px;
+  margin: 0 12px 12px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--color-course);
+  font-weight: 600;
+}
+
+.wallet-adapter-modal-list-more svg {
+  margin-left: 0.5rem;
+  fill: currentColor;
+  transition: transform 0.1s ease;
+}
+
+.wallet-adapter-modal-list-more-icon-rotate {
+  transform: rotate(180deg);
+}
+
+.wallet-adapter-modal-middle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 24px 24px;
+}
+
+.wallet-adapter-modal-middle-button {
+  display: block;
+  width: 100%;
+  margin-top: 32px;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-course);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.wallet-adapter-collapse {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wallet-adapter-modal,
+  .wallet-adapter-modal-list-more svg {
+    transition: none;
+  }
+}
+
+/* Big Shoulders Display is the opsz 72 cut of the variable Big Shoulders family. */
+.font-display {
+  font-variation-settings: "opsz" 72;
+}
