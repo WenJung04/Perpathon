@@ -1,0 +1,24 @@
+# Price pusher feed config (read by `npm run pusher`).
+# The three Perpathon markets. Feed IDs match programs/perpathon/src/constants.rs.
+#
+# A push fires for ALL feeds (one batch) when any one feed is >= time_difference
+# seconds behind Hermes, or has moved >= price_deviation percent. The program
+# accepts prices up to 60 s old, so 5 s keeps a wide safety margin on devnet.
+# confidence_ratio is set far above any real value so it never triggers a push.
+- alias: SOL/USD
+  id: ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d
+  time_difference: 5
+  price_deviation: 0.1
+  confidence_ratio: 1000
+
+- alias: BTC/USD
+  id: e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43
+  time_difference: 5
+  price_deviation: 0.1
+  confidence_ratio: 1000
+
+- alias: ETH/USD
+  id: ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace
+  time_difference: 5
+  price_deviation: 0.1
+  confidence_ratio: 1000

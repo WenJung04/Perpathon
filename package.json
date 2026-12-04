@@ -1,0 +1,35 @@
+{
+  "name": "perpathon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Perpathon: a perps survival league on Solana. Client scripts and devnet tooling.",
+  "scripts": {
+    "pusher": "tsx scripts/pusher/run-pusher.ts",
+    "read-prices": "tsx scripts/read-prices.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "^1.2.2",
+    "@pythnetwork/hermes-client": "^3.1.0",
+    "@pythnetwork/pyth-solana-receiver": "^0.17.0",
+    "@solana/web3.js": "^1.99.0",
+    "dotenv": "^18.0.10"
+  },
+  "devDependencies": {
+    "@pythnetwork/price-pusher": "^13.2.0",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "@solana/web3.js": "$@solana/web3.js",
+    "@injectivelabs/ts-types": "1.14.47",
+    "@injectivelabs/utils": "1.14.48",
+    "@injectivelabs/exceptions": "1.14.47",
+    "@injectivelabs/networks": "1.14.47"
+  }
+}
