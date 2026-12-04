@@ -6,7 +6,11 @@
 mod common;
 
 use {
-    anchor_lang::{prelude::Pubkey, solana_program::instruction::error::InstructionError},
+    anchor_lang::{
+        error::ErrorCode,
+        prelude::Pubkey,
+        solana_program::instruction::{error::InstructionError, Instruction},
+    },
     common::*,
     perpathon::{
         constants::{MARKET_SOL, PRO_FEED_IDS, PYTH_PRO_STORAGE, PYTH_PRO_TREASURY},
@@ -15,6 +19,8 @@ use {
         math::normalize_price,
         state::{ALIVE, LIQUIDATED},
     },
+    pyth_lazer_solana_contract::{ed25519_program_args, Ed25519SignatureOffsets},
+    solana_account::Account,
     solana_compute_budget_interface::ComputeBudgetInstruction,
     solana_keypair::Keypair,
     solana_signer::Signer,
@@ -403,6 +409,84 @@ fn a_checkpoint_price_is_at_most_5_s_old_and_never_behind_the_league() {
     env.set_price_timestamp_us((due + 8) * US);
     env.run_checkpoint(league);
     assert_eq!(env.league(league).checkpoints_done, 1);
+}
+
+/// The ed25519 instruction must verify bytes inside this program
+/// instruction. Here it verifies a genuine message placed in its own data,
+/// at the very offsets where a forgery claiming the same trusted key sits in
+/// the trade. Pyth Pro's byte comparison alone (it compares the forgery with
+/// itself) would pass it; its instruction-index check refuses it.
+#[test]
+fn a_verify_instruction_over_another_instructions_bytes_is_rejected() {
+    let (mut env, league, alice, _bob) = live_league();
+    let genuine = env.price_message();
+    let forged = with_sol_price_bumped(&genuine);
+    let trade = trade_ix(
+        &alice.pubkey(),
+        league,
+        MARKET_SOL,
+        1_000_000,
+        forged.clone(),
+    );
+    let at = u16::try_from(trade.data.len() - forged.len()).unwrap();
+    assert_eq!(at, 21);
+
+    // [num_signatures, padding] and one set of offsets, all pointing at
+    // instruction 0 (this one), then filler up to byte 21, the genuine
+    // message, and padding so that what follows the header is whole sets of
+    // 14-byte offsets (Pyth Pro casts it as such).
+    let mut data = ed25519_program_args(&[Ed25519SignatureOffsets::new(&genuine, 0, at)]);
+    data.resize(usize::from(at), 0xaa);
+    data.extend_from_slice(&genuine);
+    while (data.len() - 2) % 14 != 0 {
+        data.push(0);
+    }
+    let ed25519 = Instruction {
+        program_id: ED25519_PROGRAM_ID,
+        accounts: vec![],
+        data,
+    };
+    assert_pro_rejected(
+        env.send(&[ed25519, trade], &[&alice]),
+        InstructionError::InvalidInstructionData,
+        "InvalidInstructionIndex",
+    );
+    assert_eq!(env.league(league).trade_count, 0);
+}
+
+/// Only the real instructions sysvar is accepted: a substitute could
+/// describe a transaction that does not exist.
+#[test]
+fn a_substituted_instructions_sysvar_is_rejected() {
+    let (mut env, league, alice, _bob) = live_league();
+    let message = env.price_message();
+    let mut trade = trade_ix(
+        &alice.pubkey(),
+        league,
+        MARKET_SOL,
+        1_000_000,
+        message.clone(),
+    );
+    assert_eq!(trade.accounts[5].pubkey, INSTRUCTIONS_SYSVAR_ID);
+    let substitute = Pubkey::new_unique();
+    env.svm
+        .set_account(
+            substitute,
+            Account {
+                lamports: 1_000_000_000,
+                data: vec![0; 256],
+                owner: perpathon::ID,
+                executable: false,
+                rent_epoch: 0,
+            },
+        )
+        .unwrap();
+    trade.accounts[5].pubkey = substitute;
+    assert_framework_err(
+        env.send(&TestEnv::priced_ixs(vec![], trade, &message), &[&alice]),
+        ErrorCode::ConstraintAddress,
+    );
+    assert_eq!(env.league(league).trade_count, 0);
 }
 
 /// The instruction's signer pays the Pro verification fee (1 lamport, from
