@@ -1217,6 +1217,20 @@ pub fn sign_pro_message(signer: &Keypair, payload: &[u8]) -> Vec<u8> {
 /// signature (64), public key (32) and payload size (2).
 pub const PRO_MESSAGE_HEADER_LEN: usize = 4 + 64 + 32 + 2;
 
+/// `message` (signed at SOL 100) with SOL's raw price raised by one unit in
+/// the payload, everything else, signature and signer key included, kept:
+/// a forgery claiming the trusted signer.
+pub fn with_sol_price_bumped(message: &[u8]) -> Vec<u8> {
+    let mut forged = message.to_vec();
+    let sol_price_at = PRO_MESSAGE_HEADER_LEN
+        + forged[PRO_MESSAGE_HEADER_LEN..]
+            .windows(8)
+            .position(|bytes| bytes == (100_000_000i64 * 100).to_le_bytes())
+            .expect("SOL's raw price (100 at exponent -8) is in the payload");
+    forged[sol_price_at] += 1;
+    forged
+}
+
 /// A real Pyth Pro message (`tests/fixtures/pyth_pro_message.json`, fetched
 /// from `/v1/latest_price` on devnet's Pro key): its `solana` bytes, its
 /// timestamp in microseconds, and Pyth's own parse of its prices as `(feed

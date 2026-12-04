@@ -9,7 +9,7 @@ use crate::{
     errors::PerpathonError,
     events::TradeEvent,
     math::{apply_fill, equity, fill_notional, is_liquidatable, margin_ok, notional, taker_fee},
-    price::verify_and_read_marks,
+    price::{verify_and_read_marks, PriceWindow},
     state::{League, ALIVE, LIVE},
 };
 
@@ -76,6 +76,7 @@ pub fn handle_trade(
         ctx.accounts.verify_message_accounts(),
         price_message,
         &clock,
+        PriceWindow::TRADE,
         &mut league.last_price_ts_us,
     )?;
     let player = league.players[index];

@@ -73,16 +73,21 @@ pub const PYTH_PRO_TREASURY: Pubkey = pubkey!("opsLibxVY7Vz5eYMmSfX8cLFCFVYTtH6f
 /// ETH/USD 2.
 pub const PRO_FEED_IDS: [u32; NUM_MARKETS] = [6, 1, 2];
 
-/// Oldest acceptable Pro price: its timestamp may be at most 10 s before the
-/// cluster clock, in microseconds.
-pub const MAX_PRO_PRICE_AGE_US: i64 = 10_000_000;
-/// The cluster clock can lag real time (Pro timestamps are real time), so a
-/// timestamp may be up to 5 s ahead of it, in microseconds.
-pub const MAX_PRO_PRICE_LEAD_US: i64 = 5_000_000;
-/// A league only moves forward in price time: a message more than 2 s older
-/// than the newest one it has used is refused. The grace lets two
-/// near-simultaneous transactions both land.
-pub const PRICE_REORDER_GRACE_US: i64 = 2_000_000;
+/// Price-time rules per instruction (ruling R33), in microseconds against
+/// the cluster clock and the league's newest price (`last_price_ts_us`).
+///
+/// A trade may use a price up to 10 s old and up to 10 s behind the league's
+/// newest one: a player's wallet approval takes seconds.
+pub const TRADE_MAX_AGE_US: i64 = 10_000_000;
+pub const TRADE_GRACE_US: i64 = 10_000_000;
+/// A liquidation or a checkpoint (a crank) uses a price at most 5 s old and
+/// never behind the league's newest one, so it cannot be marked in
+/// hindsight. A checkpoint's price must also be from its deadline on.
+pub const CRANK_MAX_AGE_US: i64 = 5_000_000;
+pub const CRANK_GRACE_US: i64 = 0;
+/// Any price may be up to 5 s ahead of the cluster clock, which can trail
+/// real time (Pro timestamps are real time).
+pub const FUTURE_SKEW_US: i64 = 5_000_000;
 
 #[cfg(test)]
 mod tests {

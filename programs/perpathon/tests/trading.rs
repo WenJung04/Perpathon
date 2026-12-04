@@ -159,7 +159,7 @@ fn stale_price_rejected() {
         PerpathonError::StalePrice,
     );
 
-    // A Pro price may be 10 s old (`MAX_PRO_PRICE_AGE_US`): one microsecond
+    // A trade price may be 10 s old (`TRADE_MAX_AGE_US`): one microsecond
     // more is stale, exactly 10 s is still acceptable.
     env.set_price_timestamp_us(now * 1_000_000 - 10_000_001);
     assert_anchor_err(
@@ -239,12 +239,17 @@ fn wrong_feed_rejected() {
 }
 
 /// Prices come only from Pyth Pro messages that the pinned Pro program
-/// verifies, are at most 10 s old, and are not more than 2 s older than the
-/// newest price the league has used. Otherwise a caller could pick which
-/// price marks a fill, a liquidation or a checkpoint: a forged price source,
-/// an old message, or one just behind the league.
+/// verifies, so a caller can choose only among genuine recent ones (R33):
+/// - a trade, among messages up to 10 s old and up to 10 s behind the newest
+///   price the league has used (wallet approval takes time);
+/// - a liquidation or a checkpoint, among messages at most 5 s old and never
+///   behind that newest price;
+/// - a checkpoint, moreover, only among messages from its deadline on.
+///
+/// A forged price source, an old message, one behind the league or one from
+/// before the deadline marks nothing.
 #[test]
-fn prices_cannot_be_picked_by_the_caller() {
+fn a_caller_picks_prices_only_within_narrow_windows() {
     let (mut env, league, alice, _bob) = live_league();
     let now = env.now();
 
@@ -295,8 +300,8 @@ fn prices_cannot_be_picked_by_the_caller() {
         env.try_liquidate_with_message(league, 0, thirty_s_old),
         PerpathonError::StalePrice,
     );
-    // Nor with one 3 s old: fresh, but more than 2 s older than the price
-    // her trade used.
+    // Nor with one 3 s old: fresh enough for a liquidation, but behind the
+    // price her trade used.
     env.set_price_timestamp_us(now * 1_000_000 - 3_000_000);
     let three_s_old = env.price_message();
     assert_anchor_err(
@@ -310,22 +315,25 @@ fn prices_cannot_be_picked_by_the_caller() {
     );
     assert_eq!(slot_of(&env, league, 0).status, ALIVE);
 
-    // A due checkpoint cannot be marked at an old price of the caller's
-    // choosing either.
+    // A due checkpoint cannot be marked at a price from before its deadline,
+    // even a fresh one: a message from 1 s before the deadline, showing SOL at
+    // 95.5, would liquidate her in the checkpoint's margin sweep.
     let due = env.league(league).next_checkpoint_ts();
-    env.warp_to(due);
+    env.warp_to(due + 1);
     env.set_default_prices();
-    env.set_price(MARKET_SOL, 95_500_000, due - 30);
-    let old = env.price_message();
+    env.set_price(MARKET_SOL, 95_500_000, due - 1);
+    let before_deadline = env.price_message();
     let before = env.svm.get_account(&league).unwrap().data;
     assert_anchor_err(
-        env.try_run_checkpoint_with(league, vec![], old),
+        env.try_run_checkpoint_with(league, vec![], before_deadline),
         PerpathonError::StalePrice,
     );
     assert!(env.svm.get_account(&league).unwrap().data == before);
     env.set_default_prices();
     env.run_checkpoint(league);
-    assert_eq!(env.league(league).checkpoints_done, 1);
+    let state = env.league(league);
+    assert_eq!(state.checkpoints_done, 1);
+    assert_eq!(state.players[0].status, ALIVE);
 }
 
 /// A message whose signature does not verify, or that a key the Pro storage
@@ -336,13 +344,7 @@ fn unverified_or_untrusted_price_rejected() {
 
     // Signed, then SOL's price raised by one unit in the payload: the ed25519
     // program (instruction 0) refuses the signature.
-    let mut tampered = env.price_message();
-    let sol_price_at = PRO_MESSAGE_HEADER_LEN
-        + tampered[PRO_MESSAGE_HEADER_LEN..]
-            .windows(8)
-            .position(|bytes| bytes == (100_000_000i64 * 100).to_le_bytes())
-            .expect("SOL's raw price is in the payload");
-    tampered[sol_price_at] += 1;
+    let tampered = with_sol_price_bumped(&env.price_message());
     assert_signature_rejected(
         env.try_trade_with_message(&alice, league, MARKET_SOL, 1_000_000, tampered),
         0,

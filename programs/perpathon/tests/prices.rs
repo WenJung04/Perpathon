@@ -1,6 +1,7 @@
-//! Pyth Pro price verification (ruling R30): the ed25519 instruction layout,
-//! tampered and untrusted messages, freshness, the forward-only rule, the Pro
-//! fee, and a real Pyth message against the devnet storage.
+//! Pyth Pro price verification (rulings R30 and R33): the ed25519
+//! instruction layout, tampered and untrusted messages, each instruction's
+//! freshness and forward-only rules, the Pro fee, and a real Pyth message
+//! against the devnet storage.
 
 mod common;
 
@@ -12,6 +13,7 @@ use {
         errors::PerpathonError,
         events::TradeEvent,
         math::normalize_price,
+        state::{ALIVE, LIQUIDATED},
     },
     solana_compute_budget_interface::ComputeBudgetInstruction,
     solana_keypair::Keypair,
@@ -143,13 +145,7 @@ fn a_tampered_message_is_rejected() {
     let (mut env, league, alice, _bob) = live_league();
     let genuine = env.price_message();
     // SOL's raw price (100 at exponent -8) raised by one unit.
-    let mut tampered = genuine.clone();
-    let sol_price_at = PRO_MESSAGE_HEADER_LEN
-        + tampered[PRO_MESSAGE_HEADER_LEN..]
-            .windows(8)
-            .position(|bytes| bytes == (100_000_000i64 * 100).to_le_bytes())
-            .unwrap();
-    tampered[sol_price_at] += 1;
+    let tampered = with_sol_price_bumped(&genuine);
 
     // Verified where it is: the ed25519 program refuses the signature.
     assert_signature_rejected(
@@ -276,62 +272,137 @@ fn a_price_at_most_5_s_ahead_of_the_clock_is_accepted() {
     assert_eq!(env.league(league).last_price_ts_us, now_us + 5 * US);
 }
 
-/// Each league moves forward in price time: a message more than 2 s older
-/// than the newest one it has used is refused, by `trade`, `liquidate` and
-/// `run_checkpoint` alike. Within 2 s it is accepted (two traders'
-/// near-simultaneous transactions both land) and the newest stays.
+/// A trade may use a price up to 10 s behind the newest one the league has
+/// used, since a wallet approval takes time, and no more (R33). The league's
+/// newest price only moves forward.
 #[test]
-fn a_league_only_moves_forward_within_a_2_s_grace() {
+fn a_trade_may_use_a_price_up_to_10_s_behind_the_league() {
     let (mut env, league, alice, bob) = live_league();
-    let now_us = env.now() * US;
-    assert_eq!(env.league(league).last_price_ts_us, 0);
-
-    env.set_price_timestamp_us(now_us + US);
+    let newest = env.now() * US + US;
+    env.set_price_timestamp_us(newest);
     env.trade(&alice, league, MARKET_SOL, 1_000_000);
-    assert_eq!(env.league(league).last_price_ts_us, now_us + US);
+    assert_eq!(env.league(league).last_price_ts_us, newest);
 
-    // Bob's transaction (a 19x long) carries a price 2 s older: accepted.
-    env.set_price_timestamp_us(now_us - US);
-    env.trade(&bob, league, MARKET_SOL, 1_900_000_000);
-    assert_eq!(env.league(league).last_price_ts_us, now_us + US);
-
-    // One microsecond older still: refused by trade and liquidate.
-    env.set_price_timestamp_us(now_us - US - 1);
+    // 11 s behind it (and exactly 10 s old, so fresh): refused.
+    env.set_price_timestamp_us(newest - 11 * US);
     assert_anchor_err(
         env.try_trade(&bob, league, MARKET_SOL, 1_000_000),
         PerpathonError::StalePrice,
     );
-    assert_anchor_err(env.try_liquidate(league, 0), PerpathonError::StalePrice);
+    // 9 s behind: accepted, and the newest price stays.
+    env.set_price_timestamp_us(newest - 9 * US);
+    env.trade(&bob, league, MARKET_SOL, 1_000_000);
     let state = env.league(league);
     assert_eq!(state.trade_count, 2);
-    assert_eq!(state.last_price_ts_us, now_us + US);
+    assert_eq!(state.last_price_ts_us, newest);
+}
 
-    // At the checkpoint: bob's liquidation at the due time (SOL at 95.5)
-    // moves the league forward, so a checkpoint price 2.5 s older is refused,
-    // one 2 s older is accepted. A refused transaction moves nothing.
-    let due = env.league(league).next_checkpoint_ts();
-    env.warp_to(due);
-    env.set_default_prices();
+/// A liquidation uses a price at most 5 s old and never behind the newest one
+/// the league has used (R33), so nobody liquidates in hindsight.
+#[test]
+fn a_liquidation_price_is_at_most_5_s_old_and_never_behind_the_league() {
+    let (mut env, league, alice, _bob) = live_league();
+    let now_us = env.now() * US;
+
+    // Before any price is used: 6 s old is refused; 5 s old passes the price
+    // checks (alice is flat, so then `NotLiquidatable`).
+    env.set_price_timestamp_us(now_us - 6 * US);
+    assert_anchor_err(env.try_liquidate(league, 0), PerpathonError::StalePrice);
+    env.set_price_timestamp_us(now_us - 5 * US);
     assert_anchor_err(
-        env.try_liquidate(league, 1),
+        env.try_liquidate(league, 0),
         PerpathonError::NotLiquidatable,
     );
-    assert_eq!(env.league(league).last_price_ts_us, now_us + US);
-    env.set_price(MARKET_SOL, 95_500_000, due);
-    env.liquidate(league, 1);
-    assert_eq!(env.league(league).last_price_ts_us, due * US);
-    env.set_price_timestamp_us(due * US - 2_500_000);
-    let message = env.price_message();
+
+    // Alice goes 19x long at 100 now. At 95.5 she is liquidatable, but not
+    // with a price 1 microsecond older than the one her trade used.
+    env.set_default_prices();
+    env.trade(&alice, league, MARKET_SOL, 1_900_000_000);
+    assert_eq!(env.league(league).last_price_ts_us, now_us);
+    env.set_price(MARKET_SOL, 95_500_000, env.now());
+    env.set_price_timestamp_us(now_us - 1);
+    assert_anchor_err(env.try_liquidate(league, 0), PerpathonError::StalePrice);
+    assert_eq!(env.league(league).players[0].status, ALIVE);
+
+    // With a price as new as the league's, or newer, she is; it moves the
+    // league forward.
+    env.set_price_timestamp_us(now_us + US);
+    env.liquidate(league, 0);
+    let state = env.league(league);
+    assert_eq!(state.players[0].status, LIQUIDATED);
+    assert_eq!(state.last_price_ts_us, now_us + US);
+}
+
+/// A checkpoint is marked at a price from its deadline on, however fresh an
+/// earlier one is (R33): the cut uses the price at or after the moment the
+/// stage closed.
+#[test]
+fn a_checkpoint_is_marked_at_a_price_from_its_deadline_on() {
+    let (mut env, league, alice, _bob) = live_league();
+    env.trade(&alice, league, MARKET_SOL, 1_000_000);
+
+    for checkpoint in 0u8..2 {
+        let due = env.league(league).next_checkpoint_ts();
+        env.warp_to(due + 3);
+        env.set_default_prices();
+        // Before the deadline (1 microsecond, then 1 s): refused, nothing
+        // changes.
+        let before = env.svm.get_account(&league).unwrap().data;
+        for early in [due * US - 1, due * US - US] {
+            env.set_price_timestamp_us(early);
+            let message = env.price_message();
+            assert_anchor_err(
+                env.try_run_checkpoint_with(league, vec![], message),
+                PerpathonError::StalePrice,
+            );
+        }
+        assert!(env.svm.get_account(&league).unwrap().data == before);
+        // At the deadline exactly (first checkpoint), 1 s after it (second).
+        env.set_price_timestamp_us(due * US + i64::from(checkpoint) * US);
+        env.run_checkpoint(league);
+        let state = env.league(league);
+        assert_eq!(state.checkpoints_done, checkpoint + 1);
+        assert_eq!(
+            state.last_price_ts_us,
+            due * US + i64::from(checkpoint) * US
+        );
+    }
+}
+
+/// A checkpoint price, too, is at most 5 s old and never behind the newest
+/// price the league has used (R33).
+#[test]
+fn a_checkpoint_price_is_at_most_5_s_old_and_never_behind_the_league() {
+    let (mut env, league, _alice, bob) = live_league();
+    env.trade(&bob, league, MARKET_SOL, 1_900_000_000);
+    let due = env.league(league).next_checkpoint_ts();
+    env.warp_to(due + 10);
+    env.set_default_prices();
+
+    // After the deadline but 6 s old: refused.
+    env.set_price_timestamp_us((due + 4) * US);
+    let six_s_old = env.price_message();
     assert_anchor_err(
-        env.try_run_checkpoint_with(league, vec![], message),
+        env.try_run_checkpoint_with(league, vec![], six_s_old),
+        PerpathonError::StalePrice,
+    );
+
+    // Bob is liquidated at 95.5 with a price 2 s old, which becomes the
+    // league's newest. A checkpoint price 1 microsecond behind it (fresh,
+    // after the deadline) is refused; one as new passes.
+    env.set_price(MARKET_SOL, 95_500_000, due + 8);
+    env.liquidate(league, 1);
+    assert_eq!(env.league(league).last_price_ts_us, (due + 8) * US);
+    env.set_price_timestamp_us((due + 8) * US - 1);
+    let behind = env.price_message();
+    assert_anchor_err(
+        env.try_run_checkpoint_with(league, vec![], behind),
         PerpathonError::StalePrice,
     );
     assert_eq!(env.league(league).checkpoints_done, 0);
-    env.set_price_timestamp_us(due * US - 2 * US);
+    env.set_price_timestamp_us((due + 8) * US);
     env.run_checkpoint(league);
-    let state = env.league(league);
-    assert_eq!(state.checkpoints_done, 1);
-    assert_eq!(state.last_price_ts_us, due * US);
+    assert_eq!(env.league(league).checkpoints_done, 1);
 }
 
 /// The instruction's signer pays the Pro verification fee (1 lamport, from

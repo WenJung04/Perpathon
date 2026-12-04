@@ -132,8 +132,9 @@ pub struct League {
     pub creator_fee_claimed: u8,
     pub _pad: [u8; 1],
     /// Timestamp of the newest Pyth Pro price the league has used, in
-    /// microseconds. A message more than `PRICE_REORDER_GRACE_US` older is
-    /// refused. Carved out of `_reserved`, so leagues created before it read 0.
+    /// microseconds. A trade's price may trail it by `TRADE_GRACE_US`; a
+    /// liquidation's or checkpoint's may not trail it at all. Carved out of
+    /// `_reserved`, so leagues created before it read 0.
     pub last_price_ts_us: i64,
     /// Zeroed space for fields added later, so leagues already on chain keep
     /// a valid layout.

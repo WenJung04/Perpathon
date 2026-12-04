@@ -9,7 +9,7 @@ use crate::{
     errors::PerpathonError,
     events::CheckpointEvent,
     math::{equity, is_liquidatable, notional, select_cuts, RankEntry},
-    price::verify_and_read_marks,
+    price::{verify_and_read_marks, PriceWindow},
     state::{League, ALIVE, FINISHED, LIVE},
 };
 
@@ -72,10 +72,13 @@ pub fn handle_run_checkpoint(ctx: Context<RunCheckpoint>, price_message: Vec<u8>
         PerpathonError::CheckpointNotDue
     );
 
+    // The cut is marked at a price from the deadline on.
+    let window = PriceWindow::checkpoint(league.next_checkpoint_ts());
     let marks = verify_and_read_marks(
         ctx.accounts.verify_message_accounts(),
         price_message,
         &clock,
+        window,
         &mut league.last_price_ts_us,
     )?;
     let checkpoint = league.checkpoints_done;

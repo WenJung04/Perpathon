@@ -16,10 +16,10 @@
 //!    rely on), that the signer is trusted and unexpired in the Pro storage,
 //!    and returns the signed payload;
 //! 2. parses that returned payload, and only it;
-//! 3. checks its timestamp: at most `MAX_PRO_PRICE_AGE_US` old, at most
-//!    `MAX_PRO_PRICE_LEAD_US` ahead of the clock, and not more than
-//!    `PRICE_REORDER_GRACE_US` older than the newest price the league has
-//!    used, which then moves forward to it;
+//! 3. checks its timestamp against the instruction's `PriceWindow` (ruling
+//!    R33): a maximum age, at most `FUTURE_SKEW_US` ahead of the clock, a
+//!    maximum lag behind the newest price the league has used (which then
+//!    moves forward to it), and for a checkpoint, not before its deadline;
 //! 4. reads feeds 6, 1 and 2 (`PRO_FEED_IDS`) into e6 marks.
 
 use anchor_lang::prelude::*;
@@ -33,8 +33,8 @@ use solana_instructions_sysvar::load_current_index_checked;
 
 use crate::{
     constants::{
-        MAX_PRO_PRICE_AGE_US, MAX_PRO_PRICE_LEAD_US, NUM_MARKETS, PRICE_REORDER_GRACE_US,
-        PRO_FEED_IDS, PYTH_PRO_PROGRAM_ID,
+        CRANK_GRACE_US, CRANK_MAX_AGE_US, FUTURE_SKEW_US, NUM_MARKETS, PRO_FEED_IDS,
+        PYTH_PRO_PROGRAM_ID, TRADE_GRACE_US, TRADE_MAX_AGE_US,
     },
     errors::PerpathonError,
     math::normalize_price,
@@ -42,9 +42,45 @@ use crate::{
 
 const MICROS_PER_SEC: i64 = 1_000_000;
 
+/// Which Pro prices an instruction accepts (ruling R33): one timestamped
+/// `ts` (microseconds) passes if it is at most `max_age_us` old and at most
+/// `FUTURE_SKEW_US` ahead of the clock, `ts + grace_us >= last_price_ts_us`
+/// (the league's newest price), and `ts >= not_before_us`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PriceWindow {
+    pub max_age_us: i64,
+    pub grace_us: i64,
+    pub not_before_us: i64,
+}
+
+impl PriceWindow {
+    /// `trade`: up to 10 s old and 10 s behind the league (wallet approval).
+    pub const TRADE: Self = Self {
+        max_age_us: TRADE_MAX_AGE_US,
+        grace_us: TRADE_GRACE_US,
+        not_before_us: 0,
+    };
+    /// `liquidate`: at most 5 s old, never behind the league.
+    pub const LIQUIDATE: Self = Self {
+        max_age_us: CRANK_MAX_AGE_US,
+        grace_us: CRANK_GRACE_US,
+        not_before_us: 0,
+    };
+
+    /// `run_checkpoint` of a stage due at `deadline_ts` (seconds): as
+    /// `LIQUIDATE`, and from the deadline on, so the cut is marked at a price
+    /// from at or after the moment the stage closed.
+    pub fn checkpoint(deadline_ts: i64) -> Self {
+        Self {
+            not_before_us: deadline_ts.saturating_mul(MICROS_PER_SEC),
+            ..Self::LIQUIDATE
+        }
+    }
+}
+
 /// Verifies `price_message` through the Pyth Pro program and returns the
-/// marks `[sol, btc, eth]` in e6 USD, moving `last_price_ts_us` (the league's)
-/// forward to the message's timestamp.
+/// marks `[sol, btc, eth]` in e6 USD if its timestamp is within `window`,
+/// moving `last_price_ts_us` (the league's) forward to it.
 ///
 /// `accounts` are the Pro program's `verify_message` accounts: the fee payer
 /// (the instruction's signer, writable), the pinned storage and treasury, the
@@ -60,6 +96,7 @@ pub fn verify_and_read_marks<'info>(
     accounts: VerifyMessage<'info>,
     price_message: Vec<u8>,
     clock: &Clock,
+    window: PriceWindow,
     last_price_ts_us: &mut i64,
 ) -> Result<[i64; NUM_MARKETS]> {
     let current = load_current_index_checked(&accounts.instructions_sysvar)?;
@@ -75,15 +112,16 @@ pub fn verify_and_read_marks<'info>(
     .get();
     let payload = PayloadData::deserialize_slice_le(&verified.payload)
         .map_err(|_| PerpathonError::InvalidPriceMessage)?;
-    accept_timestamp(payload.timestamp_us, clock, last_price_ts_us)?;
+    accept_timestamp(payload.timestamp_us, clock, window, last_price_ts_us)?;
     marks_of(&payload)
 }
 
-/// Freshness and the league's forward-only rule for a message timestamped
-/// `timestamp`; on success `last_price_ts_us` becomes the later of the two.
+/// `window`'s rules for a message timestamped `timestamp` (all `StalePrice`);
+/// on success `last_price_ts_us` becomes the later of the two.
 pub fn accept_timestamp(
     timestamp: TimestampUs,
     clock: &Clock,
+    window: PriceWindow,
     last_price_ts_us: &mut i64,
 ) -> Result<()> {
     let timestamp_us =
@@ -91,11 +129,15 @@ pub fn accept_timestamp(
     let now_us = i128::from(clock.unix_timestamp) * i128::from(MICROS_PER_SEC);
     let age_us = now_us - i128::from(timestamp_us);
     require!(
-        age_us <= i128::from(MAX_PRO_PRICE_AGE_US) && -age_us <= i128::from(MAX_PRO_PRICE_LEAD_US),
+        age_us <= i128::from(window.max_age_us) && -age_us <= i128::from(FUTURE_SKEW_US),
         PerpathonError::StalePrice
     );
     require!(
-        timestamp_us.saturating_add(PRICE_REORDER_GRACE_US) >= *last_price_ts_us,
+        timestamp_us.saturating_add(window.grace_us) >= *last_price_ts_us,
+        PerpathonError::StalePrice
+    );
+    require!(
+        timestamp_us >= window.not_before_us,
         PerpathonError::StalePrice
     );
     *last_price_ts_us = (*last_price_ts_us).max(timestamp_us);
@@ -317,47 +359,102 @@ mod tests {
         assert_err(marks_of(&payload(feeds)), PerpathonError::InvalidPrice);
     }
 
-    /// A message timestamped `offset_us` from a clock at 1_000 s, against a
-    /// league whose newest price is `last`. Returns the result and the
-    /// league's newest price afterwards.
-    fn accept(offset_us: i64, last: i64) -> (Result<()>, i64) {
+    /// A message timestamped `offset_us` from a clock at 1_000 s, checked
+    /// against `window` for a league whose newest price is `last`. Returns
+    /// the result and the league's newest price afterwards.
+    fn accept(window: PriceWindow, offset_us: i64, last: i64) -> (Result<()>, i64) {
         let mut last_price_ts_us = last;
         let timestamp = TimestampUs::from_micros((1_000_000_000 + offset_us).unsigned_abs());
-        let result = accept_timestamp(timestamp, &clock_at(1_000), &mut last_price_ts_us);
+        let result = accept_timestamp(timestamp, &clock_at(1_000), window, &mut last_price_ts_us);
         (result, last_price_ts_us)
     }
 
-    #[test]
-    fn a_price_may_be_10_s_old_and_5_s_ahead() {
-        assert_eq!(accept(-10_000_000, 0), (Ok(()), 990_000_000));
-        assert_eq!(accept(5_000_000, 0), (Ok(()), 1_005_000_000));
-        let (result, last) = accept(-10_000_001, 0);
+    fn assert_stale(outcome: (Result<()>, i64), last_before: i64) {
+        let (result, last) = outcome;
         assert_err(result, PerpathonError::StalePrice);
-        assert_eq!(last, 0);
-        let (result, last) = accept(5_000_001, 0);
-        assert_err(result, PerpathonError::StalePrice);
-        assert_eq!(last, 0);
+        assert_eq!(last, last_before, "a refused price moved the league");
+    }
+
+    /// Every window at a deadline far in the past, so only age, skew and
+    /// lag matter.
+    fn windows() -> [PriceWindow; 3] {
+        [
+            PriceWindow::TRADE,
+            PriceWindow::LIQUIDATE,
+            PriceWindow::checkpoint(0),
+        ]
     }
 
     #[test]
-    fn a_league_only_moves_forward_with_a_2_s_grace() {
-        let newest = 1_000_000_000;
-        // Up to 2 s older than the newest price used: accepted, and the newest
-        // price stays.
-        assert_eq!(accept(-2_000_000, newest), (Ok(()), newest));
-        // Older still: refused, nothing moves.
-        let (result, last) = accept(-2_000_001, newest);
-        assert_err(result, PerpathonError::StalePrice);
-        assert_eq!(last, newest);
-        // Newer: accepted, and it becomes the newest.
-        assert_eq!(accept(1, newest), (Ok(()), newest + 1));
+    fn trade_prices_may_be_10_s_old_and_crank_prices_5_s() {
+        let t = PriceWindow::TRADE;
+        assert_eq!(accept(t, -10_000_000, 0), (Ok(()), 990_000_000));
+        assert_stale(accept(t, -10_000_001, 0), 0);
+        for crank in [PriceWindow::LIQUIDATE, PriceWindow::checkpoint(0)] {
+            assert_eq!(accept(crank, -5_000_000, 0), (Ok(()), 995_000_000));
+            assert_stale(accept(crank, -5_000_001, 0), 0);
+            assert_stale(accept(crank, -6_000_000, 0), 0);
+        }
+    }
+
+    #[test]
+    fn every_price_may_be_5_s_ahead_and_no_more() {
+        for window in windows() {
+            assert_eq!(accept(window, 5_000_000, 0), (Ok(()), 1_005_000_000));
+            assert_stale(accept(window, 5_000_001, 0), 0);
+        }
+    }
+
+    #[test]
+    fn trades_may_trail_the_league_by_10_s_and_cranks_not_at_all() {
+        // The league's newest price is 3 s ahead of the clock, so every price
+        // below is fresh and only the lag decides.
+        let newest = 1_003_000_000;
+        let t = PriceWindow::TRADE;
+        assert_eq!(accept(t, -7_000_000, newest), (Ok(()), newest)); // 10 s behind
+        assert_eq!(accept(t, -6_000_000, newest), (Ok(()), newest)); // 9 s
+        assert_stale(accept(t, -7_000_001, newest), newest);
+        assert_stale(accept(t, -8_000_000, newest), newest); // 11 s
+        for crank in [PriceWindow::LIQUIDATE, PriceWindow::checkpoint(0)] {
+            assert_eq!(accept(crank, 3_000_000, newest), (Ok(()), newest));
+            assert_stale(accept(crank, 2_999_999, newest), newest); // 1 us behind
+        }
+        // A newer price becomes the newest, whatever the window.
+        for window in windows() {
+            assert_eq!(
+                accept(window, 4_000_000, newest),
+                (Ok(()), newest + 1_000_000)
+            );
+        }
+    }
+
+    #[test]
+    fn a_checkpoint_price_is_from_its_deadline_on() {
+        // A stage due at 998 s, the clock at 1_000 s.
+        let window = PriceWindow::checkpoint(998);
+        assert_eq!(window.not_before_us, 998_000_000);
+        assert_stale(accept(window, -2_000_001, 0), 0);
+        assert_eq!(accept(window, -2_000_000, 0), (Ok(()), 998_000_000));
+        assert_eq!(accept(window, -1_000_000, 0), (Ok(()), 999_000_000));
+        // Trades and liquidations have no deadline.
+        assert_eq!(
+            accept(PriceWindow::LIQUIDATE, -2_000_001, 0),
+            (Ok(()), 997_999_999)
+        );
+        // An absurd deadline saturates instead of overflowing.
+        assert_eq!(PriceWindow::checkpoint(i64::MAX).not_before_us, i64::MAX);
     }
 
     #[test]
     fn a_timestamp_beyond_i64_is_malformed() {
         let mut last = 0;
         assert_err(
-            accept_timestamp(TimestampUs::MAX, &clock_at(1_000), &mut last),
+            accept_timestamp(
+                TimestampUs::MAX,
+                &clock_at(1_000),
+                PriceWindow::TRADE,
+                &mut last,
+            ),
             PerpathonError::InvalidPriceMessage,
         );
         assert_eq!(last, 0);

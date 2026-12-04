@@ -6,7 +6,7 @@ use crate::{
     errors::PerpathonError,
     events::LiquidationEvent,
     math::{equity, is_liquidatable, notional},
-    price::verify_and_read_marks,
+    price::{verify_and_read_marks, PriceWindow},
     state::{League, ALIVE, LIVE},
 };
 
@@ -60,6 +60,7 @@ pub fn handle_liquidate(ctx: Context<Liquidate>, slot: u8, price_message: Vec<u8
         ctx.accounts.verify_message_accounts(),
         price_message,
         &clock,
+        PriceWindow::LIQUIDATE,
         &mut league.last_price_ts_us,
     )?;
     let current_equity = equity(player.cash, &player.positions, &marks)?;

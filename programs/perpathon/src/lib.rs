@@ -45,7 +45,8 @@ pub mod perpathon {
     /// `price_message` is a Pyth Pro update (`solana` format) for SOL, BTC
     /// and ETH. The instruction just before this one must be the ed25519
     /// program's verification of it, in place in this instruction's data
-    /// (see `price.rs`). The player pays the Pro fee.
+    /// (see `price.rs`). The player pays the Pro fee. The price may be up to
+    /// 10 s old and up to 10 s behind the newest price the league has used.
     pub fn trade(
         ctx: Context<Trade>,
         market_index: u8,
@@ -57,7 +58,8 @@ pub mod perpathon {
 
     /// Permissionless: eliminates a player whose equity is below the
     /// maintenance margin at the current Pyth marks. `price_message` as in
-    /// `trade`; the cranker pays the Pro fee.
+    /// `trade`; the cranker pays the Pro fee. The price must be at most 5 s
+    /// old and not behind the newest price the league has used.
     pub fn liquidate(ctx: Context<Liquidate>, slot: u8, price_message: Vec<u8>) -> Result<()> {
         instructions::liquidate::handle_liquidate(ctx, slot, price_message)
     }
@@ -65,7 +67,9 @@ pub mod perpathon {
     /// Permissionless: once a stage is over, liquidates players below
     /// maintenance margin, cuts the idle and the bottom of the active, and
     /// starts the next stage. The last checkpoint finishes the league.
-    /// `price_message` as in `trade`; the cranker pays the Pro fee.
+    /// `price_message` as in `trade`; the cranker pays the Pro fee. The price
+    /// must be at most 5 s old, not behind the newest price the league has
+    /// used, and from the checkpoint's deadline on.
     pub fn run_checkpoint(ctx: Context<RunCheckpoint>, price_message: Vec<u8>) -> Result<()> {
         instructions::run_checkpoint::handle_run_checkpoint(ctx, price_message)
     }
