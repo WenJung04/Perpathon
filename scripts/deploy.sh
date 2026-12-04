@@ -8,6 +8,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# shellcheck source=lib/agave.sh
+. "$ROOT/scripts/lib/agave.sh"
+use_agave_4
+
 # The RPC URL carries an api key, so it is read here and never echoed.
 URL="$(grep -E '^HELIUS_RPC_URL=' .env | head -1 | cut -d= -f2- | tr -d '\r"')"
 if [ -z "$URL" ]; then
