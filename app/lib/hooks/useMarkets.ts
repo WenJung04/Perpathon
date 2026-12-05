@@ -28,6 +28,11 @@ function readShared(key: string, read: () => Promise<MarketEntry[]>): Promise<Ma
   return entry.read;
 }
 
+/** Forgets the reads kept for sharing (tests: one test's chain must not answer the next). */
+export function clearSharedMarketReads() {
+  shared.clear();
+}
+
 export type UseMarkets = {
   /** One entry per featured runner that has a market, in slot order; `null` until the first read. */
   entries: MarketEntry[] | null;

@@ -37,6 +37,7 @@ vi.mock("@/lib/tx", async (importOriginal) => ({ ...(await importOriginal<typeof
 
 import { SurvivalMarkets } from "@/components/league/SurvivalMarkets";
 import type { MarketsSlotProps } from "@/components/league/slots";
+import { clearSharedMarketReads } from "@/lib/hooks/useMarkets";
 import { SWAP_FEE_BPS } from "@/lib/markets";
 import { UserFacingError } from "@/lib/tx";
 
@@ -79,6 +80,7 @@ const bibOf = (li: HTMLElement) => within(li).getByText(/^\d{3}$/).textContent;
 
 beforeEach(() => {
   chain.clear();
+  clearSharedMarketReads();
   h.connection = chain.connection;
   h.setVisible.mockReset();
   h.sendTx.mockReset();

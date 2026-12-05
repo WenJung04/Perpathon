@@ -9,6 +9,7 @@ import type { ComponentType } from "react";
 import type { ChainClock } from "@/lib/hooks/useChainClock";
 import type { Funds } from "@/lib/hooks/useFunds";
 import type { Marks, RankedRow } from "@/lib/race";
+import { FinishPanel } from "./FinishPanel";
 import { SurvivalMarkets } from "./SurvivalMarkets";
 
 /** Everything a part of the race page may need, so a slot component needs no hooks of its own for the race itself. */
@@ -42,4 +43,4 @@ export type RaceSlots = {
   finish?: ComponentType<FinishSlotProps>;
 };
 
-export const RACE_SLOTS: RaceSlots = { markets: SurvivalMarkets };
+export const RACE_SLOTS: RaceSlots = { markets: SurvivalMarkets, finish: FinishPanel };
