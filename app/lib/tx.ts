@@ -3,7 +3,7 @@
 // price (trade, liquidate, run_checkpoint): it fetches the price from /api/price right before signing.
 //
 // Never shows an unknown error's own text: RPC and fetch errors can carry the endpoint URL (which may hold a key).
-import { PERPATHON_IDL, STALE_PRICE, type ProUpdate } from "@perpathon/client";
+import { PERPATHON_IDL, PM_AMM_PROGRAM_ID, STALE_PRICE, type ProUpdate } from "@perpathon/client";
 import {
   Transaction,
   type Connection,
@@ -50,6 +50,23 @@ export class UserFacingError extends Error {
 /** The program's own error messages by code (6000 and up), from the committed IDL. */
 const PROGRAM_ERRORS = new Map<number, string>(PERPATHON_IDL.errors.map((e): [number, string] => [e.code, e.msg]));
 
+/**
+ * pm-AMM's own errors (its codes also start at 6000, so they must not be read through the table above: its 6007 is
+ * "Slippage tolerance exceeded", Perpathon's is "Checkpoint is not due yet"). Copy for the ones a bettor can meet.
+ */
+const PM_AMM_ERRORS = new Map<number, string>([
+  [6000, "This market has already been settled"],
+  [6001, "This market is not settled yet"],
+  [6002, "Betting on this market has closed"],
+  [6003, "This market has not closed yet, try again in a moment"],
+  [6004, "This market does not have enough liquidity for that bet"],
+  [6005, "That bet is too small, try a larger amount"],
+  [6006, "You do not hold enough of those tokens"],
+  [6007, "The price moved before your bet went through, try again"],
+  [6013, "That amount is not valid for this market"],
+  [6015, "This market cannot take a bet that big right now, try a smaller one"],
+]);
+
 const COPY = {
   noWallet: "Connect a wallet first",
   cannotSign: "This wallet cannot sign transactions",
@@ -87,6 +104,12 @@ function customErrorCode(text: string): number | null {
   return json ? Number(json[1]) : null;
 }
 
+/** The first program in the log that failed with a custom error, and its code: `Program <id> failed: custom program error: 0x1777`. */
+function failedProgram(text: string): { program: string; code: number } | null {
+  const match = /Program (\w{32,44}) failed: custom program error: 0x([0-9a-f]+)/i.exec(text);
+  return match ? { program: match[1]!, code: parseInt(match[2]!, 16) } : null;
+}
+
 /** Turns anything thrown while sending a transaction into a `UserFacingError`. */
 export function toUserFacing(error: unknown): UserFacingError {
   if (error instanceof UserFacingError) return error;
@@ -96,6 +119,11 @@ export function toUserFacing(error: unknown): UserFacingError {
 
   if (e?.name === "WalletSignTransactionError" || e?.code === 4001 || /user rejected|rejected the request|request (was )?(rejected|declined|denied)|user denied|user cancel/i.test(text)) {
     return new UserFacingError("rejected", COPY.rejected, { detail });
+  }
+  // The program that failed decides which table the code belongs to (inner failures are logged first).
+  const failed = failedProgram(text);
+  if (failed?.program === PM_AMM_PROGRAM_ID.toBase58()) {
+    return new UserFacingError("program", PM_AMM_ERRORS.get(failed.code) ?? COPY.unknown, { detail });
   }
   if (STALE_PRICE.test(text)) return new UserFacingError("prices-moved", COPY.pricesMoved, { detail });
   if (/insufficient lamports|insufficient funds for (fee|rent)|InsufficientFundsFor(Fee|Rent)|no record of a prior credit/i.test(text)) {

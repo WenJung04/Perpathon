@@ -1,15 +1,15 @@
-// The places on the league page where Task 6b plugs in its parts. Task 6a renders them when they are set and renders
-// nothing when they are not, so the page is whole without them.
+// The places on the league page where the survival markets and the finish card plug in. `RaceView` renders them when they
+// are set and renders nothing when they are not, so the page is whole without them.
 //
-// To plug in (Task 6b): build `SurvivalMarkets` and `FinishPanel` as components taking the props below, then set them in
-// `RACE_SLOTS`. `RaceView` places `markets` under the trade column (registration, live and finished races) and `finish`
-// at the top of that column (finished races only). Both are given the same `RaceContext`.
+// `RaceView` places `markets` under the trade column (registration, live and finished races) and `finish` at the top of
+// that column (finished races only). Both are given the same `RaceContext`.
 import type { LeagueView, SlotView } from "@perpathon/client";
 import type { PublicKey } from "@solana/web3.js";
 import type { ComponentType } from "react";
 import type { ChainClock } from "@/lib/hooks/useChainClock";
 import type { Funds } from "@/lib/hooks/useFunds";
 import type { Marks, RankedRow } from "@/lib/race";
+import { SurvivalMarkets } from "./SurvivalMarkets";
 
 /** Everything a part of the race page may need, so a slot component needs no hooks of its own for the race itself. */
 export type RaceContext = {
@@ -42,5 +42,4 @@ export type RaceSlots = {
   finish?: ComponentType<FinishSlotProps>;
 };
 
-/** Task 6b: `{ markets: SurvivalMarkets, finish: FinishPanel }`. */
-export const RACE_SLOTS: RaceSlots = {};
+export const RACE_SLOTS: RaceSlots = { markets: SurvivalMarkets };
