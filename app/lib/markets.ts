@@ -273,7 +273,8 @@ export async function readMarkets(
   owner: PublicKey | null,
 ): Promise<MarketEntry[]> {
   if (refs.length === 0) return [];
-  const mints = refs.map((ref) => marketMints(ref.market));
+  // The mints are only needed for a wallet's token accounts: a read without one (the stats page) derives nothing.
+  const mints = owner ? refs.map((ref) => marketMints(ref.market)) : [];
   const keys = [
     ...refs.map((ref) => ref.market),
     ...(owner ? mints.flatMap((m) => [ataOf(owner, m.yesMint), ataOf(owner, m.noMint)]) : []),

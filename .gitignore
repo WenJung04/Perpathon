@@ -11,3 +11,6 @@ test-ledger/
 .keys/
 .env*
 !.env.example
+
+# Vercel CLI link (made by `vercel link` at the repo root)
+.vercel

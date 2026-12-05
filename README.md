@@ -131,6 +131,46 @@ npm run keeper -- --creator <pk> --send         # cranks only (the wallet is not
 
 Nothing is sent without `--send`. It spends the `KEYPAIR_PATH` wallet's SOL (fees) and mUSDC (50 per market); Ctrl-C stops it after the transaction in flight. Logs hold public keys, action names and signatures only. The pure planning is `scripts/lib/keeper-steps.ts`, tested without a network by `npm run test:scripts`.
 
+## Website
+
+The Next.js app (`app/`, Next 16, Tailwind 4, the wallet adapters for Phantom and Solflare) reads the chain straight from the browser and keeps no database. Pages: `/` (the lobby), `/league/<pk>` (a race: join, trade, crank, survival markets, claims) and `/stats` (every race's counters and the settled markets, refreshed every 30 s). Two route handlers: `/api/price` (one signed Pyth Pro update, shared for 400 ms, 20 requests per 10 s per IP) and `/api/faucet` (a proxy to PREDICT's public devnet mUSDC faucet; it needs no key and the faucet allows about one request per wallet per hour).
+
+```bash
+npm install                          # once, at the repo root (npm workspaces: app, packages/client)
+cp app/.env.example app/.env.local   # then fill in what you need, see below
+npm run dev -w app                   # http://localhost:3000
+npm test -w app                      # vitest; `npm run build -w app` builds it, `npm run typecheck` checks all packages
+```
+
+Next reads `app/.env.local`, not the root `.env` (that one belongs to the scripts and the keeper). Without any variable the app runs against devnet's public RPC and everything works except prices: trades, liquidations and checkpoints need `PYTH_API_KEY`.
+
+### Environment variables
+
+| Name | Read by | Secret? | Needed? |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_RPC_URL` | the browser bundle (`app/lib/env.ts`), inlined at build time | **No: public.** Anyone can read it in the page source, so use a throwaway key, never the one from `.env`. | Optional. Default `https://api.devnet.solana.com`, which answers 429 under load; set a dedicated devnet RPC for demos. A change needs a new deploy. |
+| `PYTH_API_KEY` | `/api/price` only (`app/lib/server/pyth.ts`) | **Yes. Server only.** Never `NEXT_PUBLIC_`. | Required for any trade, liquidation or checkpoint. Without it `/api/price` answers 502 and the log says `PYTH_API_KEY is not set`. |
+| `PYTH_PRO_REST_URL` | `/api/price` only | No | Optional. Default `https://pyth-lazer.dourolabs.app/v1/latest_price`. |
+| `HELIUS_RPC_URL`, `KEYPAIR_PATH` | scripts and the keeper (root `.env`) | **Yes** | Not read by the app. Never set them on Vercel. |
+
+The faucet route has no variable. `app/test/no-secrets-in-client.test.ts` fails if a secret name reaches client code or if a `lib/server/*` file lacks `import "server-only"`; after a build, `grep -rE "PYTH_API_KEY|HELIUS_RPC_URL|KEYPAIR_PATH" app/.next/static` must print nothing.
+
+### Deploy on Vercel
+
+One Vercel project, **Root Directory `app`**. The app imports the workspace package `@perpathon/client` from `packages/`, outside that directory, so the project setting **Include source files outside of the Root Directory in the Build Step** must stay on (it is the default for projects created after August 2020). Vercel finds `package-lock.json` at the repo root, installs the workspaces from there and runs `next build` in `app/`; no `vercel.json` is needed, and the defaults stay: Framework Preset Next.js, Build Command `next build`, no Output Directory override. A clean clone with `npm ci` at the root followed by `npm run build -w app` (or `npm run build` inside `app/`) passes, so what Vercel builds is what builds here.
+
+1. `npm i -g vercel`, then `vercel login`.
+2. From the repo root: `vercel link`. Create a new project (say `perpathon`) and answer `app` to "In which directory is your code located?". The CLI writes `.vercel/` (git-ignored).
+3. In the dashboard (Settings > Environment Variables) add `PYTH_API_KEY` (mark it Sensitive) and `NEXT_PUBLIC_RPC_URL` for Production and Preview, then Settings > General > Node.js Version: 24.x.
+4. `vercel` from the repo root makes a Preview deployment and prints its URL; `vercel --prod` makes the production one. Preview URLs sit behind Vercel Authentication by default (Settings > Deployment Protection), so friends need the production domain or protection switched off.
+5. Check it: open `<url>/api/price` (JSON with `messageHex` and three prices), then follow `docs/demo-checklist.md`.
+
+If the build fails with `Can't resolve '@perpathon/client'`, the install did not run at the repo root: set the project's Install Command to `cd .. && npm ci`.
+
+### Run a Sprint
+
+A Sprint is 4 checkpoints, 10 minutes apart. Create it on the website with the same wallet as the keeper's `KEYPAIR_PATH` (import that keypair into Phantom or Solflare), because only the creator wallet can make survival markets, claim the creator fee and sweep. Then start the keeper during registration (markets are not created once a race is live) as described in The keeper above: `npm run keeper -- --league <pk> --once` for a dry run, `npm run keeper -- --league <pk> --send` to run it. `docs/demo-checklist.md` has the full check of the deployed site and the shot list for the demo video.
+
 ## Upgradeability
 
 The program is deployed upgradeable on devnet, and the deploy wallet holds the upgrade authority. "No admin over outcomes" is a property of the deployed code: no instruction lets anyone, the league creator included, override a league result or a spectator market's resolution. It holds only as long as that code is the code that runs. A mainnet version would freeze the upgrade authority (`solana program set-upgrade-authority <PROGRAM_ID> --final`) or put it under a multisig.
