@@ -7,13 +7,15 @@
 //   are tried again, up to 3 tries; a 4xx is not
 // - `confirmSignature`: a failed status read is tried again (5 in a row at most)
 //   until the blockhash expires; a failed or expired transaction is final
+// - `sendPriced`: a fresh price per attempt, retried only when a test of the whole log says so
 // - `mask`: the whole RPC URL, its key and the Pro key
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import type { Connection } from "@solana/web3.js";
-import { confirmSignature, CONFIRM_MAX_READ_FAILURES } from "./client.ts";
+import { perpathonError, PM_AMM_PROGRAM_ID, PROGRAM_ID, startLeagueIx, type ProUpdate } from "@perpathon/client";
+import { Keypair, type Connection } from "@solana/web3.js";
+import { confirmSignature, CONFIRM_MAX_READ_FAILURES, sendPriced } from "./client.ts";
 import { fetchProUpdate, marksE6, mask, REPO_ROOT } from "./pyth.ts";
 
 const PRO_KEY = "test-pro-key-0123456789";
@@ -154,5 +156,73 @@ describe("mask", () => {
     assert.ok(!text.includes(RPC_KEY) && !text.includes(PRO_KEY) && !text.includes("ZZZZZZZZZZ"), text);
     assert.ok(!text.includes("devnet.example.invalid"), text);
     assert.match(text, /<rpc url>/);
+  });
+});
+
+describe("sendPriced with a test for the retry", () => {
+  // The keeper tells programs apart: pm-AMM's and the Pyth verifier's codes also start at 6000.
+  const PERPATHON = PROGRAM_ID.toBase58();
+  const PM_AMM = PM_AMM_PROGRAM_ID.toBase58();
+  const failedLog = (...programs: string[]) => programs.map((p) => `Program ${p} failed: custom program error: 0x1770`);
+
+  /** A connection whose sends fail with the next entry of `script` (logs), then succeed; the signature confirms at once. */
+  function sendingConnection(script: (string[] | "ok")[]) {
+    let sends = 0;
+    const stub = {
+      get sends() {
+        return sends;
+      },
+      getLatestBlockhash: async () => ({ blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1_000 }),
+      sendRawTransaction: async () => {
+        const next = script[Math.min(sends++, script.length - 1)]!;
+        if (next === "ok") return "sig";
+        throw Object.assign(new Error("Transaction simulation failed"), { logs: next });
+      },
+      getSignatureStatuses: async () => ({ value: [{ err: null, confirmationStatus: "confirmed" }] }),
+      getBlockHeight: async () => 1,
+    };
+    return stub;
+  }
+
+  const payer = Keypair.generate();
+  const build = () => [startLeagueIx({ league: payer.publicKey })];
+  let updates = 0;
+  const options = (retryOn: (text: string) => boolean) => ({
+    retries: 3,
+    retryOn,
+    fetchUpdate: async () => {
+      updates++;
+      return {} as ProUpdate;
+    },
+  });
+  const stale = (text: string) => perpathonError(text)?.name === "StalePrice";
+
+  it("fetches a fresh price and tries again when Perpathon refused the price", async () => {
+    updates = 0;
+    const connection = sendingConnection([failedLog(PERPATHON), failedLog(PERPATHON), "ok"]);
+    const result = await sendPriced(connection as unknown as Connection, payer, build, options(stale));
+    assert.equal(result.signature, "sig");
+    assert.equal(connection.sends, 3);
+    assert.equal(updates, 3, "one update per attempt, never reused");
+  });
+
+  it("does not try again when pm-AMM or the verifier failed first with the same code, and stops after 3 retries", async () => {
+    updates = 0;
+    const other = sendingConnection([failedLog(PM_AMM, PERPATHON)]);
+    await assert.rejects(sendPriced(other as unknown as Connection, payer, build, options(stale)));
+    assert.equal(other.sends, 1);
+    assert.equal(updates, 1);
+
+    const always = sendingConnection([failedLog(PERPATHON)]);
+    await assert.rejects(sendPriced(always as unknown as Connection, payer, build, options(stale)));
+    assert.equal(always.sends, 4, "the first try and 3 retries");
+  });
+
+  it("reads the whole log, not just the tail the message keeps", async () => {
+    // The failure of the first program is more than 6 lines above the end of the log.
+    const log = [...failedLog(PM_AMM), ...Array.from({ length: 10 }, (_, i) => `Program log: line ${i}`), ...failedLog(PERPATHON)];
+    const connection = sendingConnection([log]);
+    await assert.rejects(sendPriced(connection as unknown as Connection, payer, build, options(stale)));
+    assert.equal(connection.sends, 1);
   });
 });

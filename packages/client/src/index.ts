@@ -4,6 +4,7 @@
 export * from "./accounts.ts";
 export * from "./builders.ts";
 export * from "./ed25519.ts";
+export * from "./errors.ts";
 export * from "./pda.ts";
 export * from "./pmAmm.ts";
 export * from "./types.ts";

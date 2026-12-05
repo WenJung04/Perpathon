@@ -114,6 +114,23 @@ npx tsx scripts/smoke.ts                    # all of the above
 
 **Race and finish need `PYTH_API_KEY`.** Before spending anything they fetch one Pro update and stop with exit code 2 if the request fails or the update is 5 s old or more (the same check as `--phase preflight`; `npm run read-prices` shows the prices). Setup needs no prices, so it can run first.
 
+### The keeper
+
+`scripts/keeper.ts` keeps leagues running without anyone at the keyboard. Every 3 s it reads the chain (the cluster clock, not the local one), plans what each league needs and sends one transaction per league per pass, re-reading before the next:
+
+- REGISTRATION: the mUSDC accounts that swaps need, then a spectator market for each of the first 8 joiners (only when it would end more than 300 s from now) with 50 mUSDC of liquidity from the keeper wallet; `start_league` at the start time.
+- LIVE: `liquidate` for runners below maintenance and `run_checkpoint` at its deadline, each with a Pyth Pro price fetched right before the send (a refused price is tried again with a new one, at most 3 times).
+- FINISHED: settle the markets, then `claim_creator_fee`, then `sweep_market_authority`. Only the creator wallet can make markets, claim the fee and sweep; anyone's league still gets started, liquidated, checkpointed and settled.
+
+```bash
+npm run keeper -- --league <pk> --once          # DRY RUN of one pass: prints the plan, sends nothing
+npm run keeper -- --league <pk> --send          # keep that league running until it is done
+npm run keeper -- --send                        # keep every league the keeper wallet created running
+npm run keeper -- --creator <pk> --send         # cranks only (the wallet is not that creator)
+```
+
+Nothing is sent without `--send`. It spends the `KEYPAIR_PATH` wallet's SOL (fees) and mUSDC (50 per market); Ctrl-C stops it after the transaction in flight. Logs hold public keys, action names and signatures only. The pure planning is `scripts/lib/keeper-steps.ts`, tested without a network by `npm run test:scripts`.
+
 ## Upgradeability
 
 The program is deployed upgradeable on devnet, and the deploy wallet holds the upgrade authority. "No admin over outcomes" is a property of the deployed code: no instruction lets anyone, the league creator included, override a league result or a spectator market's resolution. It holds only as long as that code is the code that runs. A mainnet version would freeze the upgrade authority (`solana program set-upgrade-authority <PROGRAM_ID> --final`) or put it under a multisig.

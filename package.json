@@ -11,9 +11,10 @@
   "scripts": {
     "read-prices": "tsx scripts/read-prices.ts",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @perpathon/client && npm run typecheck -w @perpathon/app",
-    "test:scripts": "tsx --test scripts/lib/*.test.ts",
+    "test:scripts": "tsx --test scripts/lib/*.test.ts scripts/test/*.test.ts",
     "faucet": "tsx scripts/faucet.ts",
     "smoke": "tsx scripts/smoke.ts",
+    "keeper": "tsx scripts/keeper.ts",
     "test:client": "npm test -w @perpathon/client"
   },
   "engines": {

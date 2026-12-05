@@ -3,7 +3,7 @@
 // price (trade, liquidate, run_checkpoint): it fetches the price from /api/price right before signing.
 //
 // Never shows an unknown error's own text: RPC and fetch errors can carry the endpoint URL (which may hold a key).
-import { PERPATHON_IDL, PM_AMM_PROGRAM_ID, STALE_PRICE, type ProUpdate } from "@perpathon/client";
+import { customErrorCode, failedProgram, PERPATHON_IDL, PM_AMM_PROGRAM_ID, STALE_PRICE, type ProUpdate } from "@perpathon/client";
 import {
   Transaction,
   type Connection,
@@ -94,20 +94,6 @@ function errorText(error: unknown): string {
 function safeDetail(text: string): string {
   const clean = text.replace(/https?:\/\/\S+/gi, "[url]");
   return clean.length > 400 ? `...${clean.slice(-400)}` : clean;
-}
-
-/** The numeric code of a custom program error in `text` (`custom program error: 0x1770` or `{"Custom":6000}`). */
-function customErrorCode(text: string): number | null {
-  const hex = /custom program error: 0x([0-9a-f]+)/i.exec(text);
-  if (hex) return parseInt(hex[1]!, 16);
-  const json = /"Custom"\s*:\s*(\d+)/.exec(text);
-  return json ? Number(json[1]) : null;
-}
-
-/** The first program in the log that failed with a custom error, and its code: `Program <id> failed: custom program error: 0x1777`. */
-function failedProgram(text: string): { program: string; code: number } | null {
-  const match = /Program (\w{32,44}) failed: custom program error: 0x([0-9a-f]+)/i.exec(text);
-  return match ? { program: match[1]!, code: parseInt(match[2]!, 16) } : null;
 }
 
 /** Turns anything thrown while sending a transaction into a `UserFacingError`. */

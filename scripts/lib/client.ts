@@ -135,6 +135,17 @@ export function describeError(error: unknown): string {
 }
 
 /**
+ * Everything a failed send says, for matching: the message plus the whole program log when the error carries it
+ * (the message keeps only the last lines of the log, and the program that failed first may be above them, so the log comes first).
+ * Not for printing: it is long and unmasked.
+ */
+export function failureText(error: unknown): string {
+  const e = error as { message?: string; logs?: unknown } | null;
+  const logs = Array.isArray(e?.logs) ? (e.logs as unknown[]).filter((l): l is string => typeof l === "string") : [];
+  return [...logs, e?.message ?? String(error)].join("\n");
+}
+
+/**
  * Signs (`payer` first, then `extraSigners`), sends and confirms one
  * transaction. Returns the signature. A failure throws with the program log.
  */
@@ -156,7 +167,8 @@ export async function sendIxs(
     // A SendTransactionError has `logs` as a getter only: read it, never assign it.
     const e = error as { message?: string; logs?: string[]; getLogs?: (c: Connection) => Promise<string[]> };
     const logs = (await e.getLogs?.(connection).catch(() => undefined)) ?? e.logs;
-    throw new Error(describeError({ message: e.message, logs }));
+    // The message keeps the tail of the log only; the whole log rides along for `failureText`.
+    throw Object.assign(new Error(describeError({ message: e.message, logs })), { logs: logs ?? [] });
   }
   await confirmSignature(connection, signature, latest.lastValidBlockHeight);
   return signature;
@@ -266,8 +278,11 @@ export class ChainClock {
 export type SendPricedOptions = {
   /** How many times to fetch a fresh update and send again when the error matches `retryOn`. Default 3 (a trade uses 1). */
   retries?: number;
-  /** Errors worth a fresh price and another try. Default: `StalePrice`. */
-  retryOn?: RegExp;
+  /**
+   * Errors worth a fresh price and another try, as a pattern or a test of `failureText`. Default: `StalePrice`.
+   * Error codes of several programs collide, so a caller that can tell programs apart passes a test.
+   */
+  retryOn?: RegExp | ((text: string) => boolean);
   /** Fetches the update for each attempt. Default: `fetchProUpdate()`. */
   fetchUpdate?: () => Promise<ProUpdate>;
   /** Instructions sent before the pair, e.g. compute-budget ones. */
@@ -300,9 +315,9 @@ export async function sendPriced(
       const signature = await sendIxs(connection, payer, [...before, ...pair], options.extraSigners);
       return { signature, update };
     } catch (error) {
-      const text = (error as Error).message;
-      if (attempt >= retries || !retryOn.test(text)) throw error;
-      options.onRetry?.(attempt + 1, text.split("\n")[0] ?? text);
+      const text = failureText(error);
+      if (attempt >= retries || !(typeof retryOn === "function" ? retryOn(text) : retryOn.test(text))) throw error;
+      options.onRetry?.(attempt + 1, (error as Error).message.split("\n")[0] ?? text);
     }
   }
 }
