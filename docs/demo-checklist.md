@@ -1,6 +1,6 @@
 # Demo checklist
 
-Two parts: (A) your manual check of the deployed site, with one real Sprint; (B) the Sprint with friends that gets filmed for the 2:30 video. Deploy steps are in the README (Website > Deploy on Vercel). Everything runs on devnet with play money.
+Two parts: (A) your manual check of the deployed site, with one real Sprint; (B) the Sprint with friends that gets filmed for the 2:30 video. Deploy steps are in [DEVELOPING.md](DEVELOPING.md) (Website > Deploy on Vercel). Everything runs on devnet with play money.
 
 Facts that shape the plan: a Sprint is 4 checkpoints, 10 minutes apart (race time after the start: 40 min); the minimum start delay is 2 minutes; a race needs 2 runners; a runner must trade at least 10,000 chips of notional in every stage or is cut first; only the keeper (or the creator's scripts) makes survival markets, only for the first 8 joiners, and only before the start.
 
