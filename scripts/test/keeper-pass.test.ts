@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { leaguePda, PROGRAM_ID, type LeagueView, type SlotView } from "@perpathon/client";
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { newState, runPass, type Deps, type Tracked } from "../keeper.ts";
+import { failureDetail, newState, runPass, type Deps, type Tracked } from "../keeper.ts";
 import { actionKey, MARKET_DEPOSIT, type Action, type LeagueFacts, type Marks } from "../lib/keeper-steps.ts";
 
 const E6 = 1_000_000n;
@@ -61,14 +61,14 @@ const FACTS: LeagueFacts = {
   markets: {},
   authorityAta: true,
   daoAta: true,
-  authorityLamports: 0n,
+  authorityLamports: 300_000_000n,
   authorityFees: 0n,
   keeperUsdc: 1_000n * E6,
   keeperLamports: 1_000_000_000n,
 };
 
 /** Stand-ins for the outside world; `performed` records what would have been sent. */
-function world(leagues: Tracked[], over: Partial<Deps> = {}) {
+function world(leagues: Tracked[], over: Partial<Deps> = {}, facts: LeagueFacts = FACTS) {
   const logs: string[] = [];
   const performed: Action[] = [];
   let marksCalls = 0;
@@ -80,7 +80,7 @@ function world(leagues: Tracked[], over: Partial<Deps> = {}) {
     leagues: async () => leagues,
     facts: async () => {
       factsCalls++;
-      return FACTS;
+      return facts;
     },
     marks: async () => {
       marksCalls++;
@@ -254,6 +254,32 @@ describe("failures", () => {
     await assert.rejects(runPass(w.deps, { send: true }, newState()), /rpc down/);
   });
 
+  it("puts the reason from the program log in the FAILED line, not only the first line of the error", async () => {
+    const logs = [
+      "Program log: Instruction: CreateMarket",
+      "Program 11111111111111111111111111111111 invoke [2]",
+      "Transfer: insufficient lamports 12000, need 2039280",
+      "Program 11111111111111111111111111111111 failed: custom program error: 0x1",
+    ];
+    const w = world([tracked(league(1n))], {
+      perform: async () => {
+        throw Object.assign(new Error("Simulation failed.\nMessage: Transaction simulation failed.\nLogs: [...]"), { logs });
+      },
+    });
+    await runPass(w.deps, { send: true }, newState());
+    assert.match(w.text(), /FAILED create_market .*: Simulation failed\. \| .*insufficient lamports 12000/);
+    assert.doesNotMatch(w.text(), /Instruction: CreateMarket/, "lines that name no error stay out");
+  });
+
+  it("keeps the failure detail short, and masks the secrets in it", () => {
+    process.env.PYTH_API_KEY = "test-pro-key-0123456789";
+    const long = Array.from({ length: 40 }, (_, i) => `Program failed: error number ${i} ${"x".repeat(60)}`);
+    const detail = failureDetail(Object.assign(new Error("boom test-pro-key-0123456789"), { logs: long }));
+    assert.ok(detail.length <= 500, String(detail.length));
+    assert.ok(!detail.includes("test-pro-key-0123456789"), detail);
+    assert.match(detail, /^boom /);
+  });
+
   it("never prints the RPC URL, the Pyth key or a signing secret", async () => {
     process.env.HELIUS_RPC_URL = "https://devnet.example.invalid/?api-key=rpc-secret-key-9876543210";
     process.env.PYTH_API_KEY = "test-pro-key-0123456789";
@@ -274,7 +300,7 @@ describe("failures", () => {
 describe("what a pass remembers", () => {
   it("does not read a league again once it has nothing left to do", async () => {
     const over = league(5n, { status: "CANCELLED", players: [slot(0)], playerCount: 1 });
-    const w = world([tracked(over)], { chainNow: async () => START_TS + 99_999 });
+    const w = world([tracked(over)], { chainNow: async () => START_TS + 99_999 }, { ...FACTS, authorityLamports: 0n });
     const state = newState();
     const first = await runPass(w.deps, { send: true }, state);
     assert.equal(first.done, 1);

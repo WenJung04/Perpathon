@@ -46,6 +46,8 @@ export const MAX_MARKET_CREATES_PER_PASS = 8;
 export const MAX_LIQUIDATIONS_PER_PASS = 8;
 /** Below this the keeper wallet spends nothing on markets: about 0.02 SOL covers the fees of the rest of a race. */
 export const MIN_KEEPER_LAMPORTS = 20_000_000n;
+/** What one market costs the league's SOL budget (the market authority pays its rent): measured at about 0.027 SOL. */
+export const MARKET_RENT_LAMPORTS = 30_000_000n;
 /** A priced crank fetches a fresh price and tries again at most this many times when the price is refused. */
 export const PRICED_RETRIES = 3;
 
@@ -223,6 +225,9 @@ function planMarkets(
   }
   const actions: Action[] = [];
   let unfunded = 0;
+  let noRent = 0;
+  // The budget the host gave the league pays for the markets' accounts: when it runs out, a new market would only fail.
+  let rentBudget = Number(facts.authorityLamports / MARKET_RENT_LAMPORTS);
   for (const { slot, marketId } of toSeed) {
     if (budget > 0) {
       actions.push({ kind: "seed_market", league: address, slot, marketId, amount: MARKET_DEPOSIT });
@@ -230,10 +235,15 @@ function planMarkets(
     } else unfunded += 1;
   }
   for (const slot of toCreate) {
-    if (budget > 0) {
+    if (rentBudget <= 0) noRent += 1;
+    else if (budget > 0) {
       actions.push({ kind: "create_market", league: address, slot, initialPriceBps: initialPriceBps(league) });
       budget -= 1;
+      rentBudget -= 1;
     } else unfunded += 1;
+  }
+  if (noRent > 0) {
+    notes.push(`the league's market budget holds ${formatSol(facts.authorityLamports)} SOL, too little for ${noRent} more market(s) (about ${formatSol(MARKET_RENT_LAMPORTS)} SOL each)`);
   }
   if (unfunded > 0) {
     notes.push(`the keeper wallet holds ${formatUsdc(facts.keeperUsdc)} mUSDC: ${unfunded} market(s) wait for ${formatUsdc(MARKET_DEPOSIT)} mUSDC each`);

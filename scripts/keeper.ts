@@ -104,6 +104,21 @@ export type PassResult = {
 };
 
 const firstLine = (error: unknown): string => mask(((error as Error)?.message ?? String(error)).split("\n")[0] ?? "");
+
+/**
+ * What went wrong, for a FAILED line: the first line, then the last log lines that name an error. A failed simulation's
+ * first line says only "Simulation failed", and the reason is further down in the program's log.
+ */
+export function failureDetail(error: unknown): string {
+  const head = firstLine(error);
+  const clues = failureText(error)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && /error|fail|insufficient|exceeded|invalid|custom program/i.test(line) && !head.startsWith(line.slice(0, 40)))
+    .slice(-3);
+  return mask([head, ...clues].join(" | ")).slice(0, 500);
+}
+
 const shortKey = (key: PublicKey): string => `${key.toBase58().slice(0, 4)}..${key.toBase58().slice(-4)}`;
 
 /**
@@ -167,7 +182,7 @@ export async function runPass(deps: Deps, options: { send: boolean; once?: boole
         state.cooldowns.fail(key, deps.clockMs());
         const text = failureText(error);
         if (isBenignFailure(action, text)) deps.log(`  skipped ${describeAction(action)}: ${firstLine(error)}`);
-        else deps.log(`  FAILED ${describeAction(action)}: ${firstLine(error)}`);
+        else deps.log(`  FAILED ${describeAction(action)}: ${failureDetail(error)}`);
       }
     } catch (error) {
       result.ok = false;

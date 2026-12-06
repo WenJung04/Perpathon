@@ -26,6 +26,7 @@ import {
   isBenignFailure,
   isStalePriceFailure,
   MARKET_DEPOSIT,
+  MARKET_RENT_LAMPORTS,
   needsMarks,
   parseKeeperArgs,
   passDelayMs,
@@ -105,7 +106,7 @@ function facts(over: Partial<LeagueFacts> = {}): LeagueFacts {
     markets: {},
     authorityAta: true,
     daoAta: true,
-    authorityLamports: 0n,
+    authorityLamports: 300_000_000n,
     authorityFees: 0n,
     keeperUsdc: 1_000n * E6,
     keeperLamports: 1_000_000_000n,
@@ -183,6 +184,22 @@ describe("REGISTRATION", () => {
     const none = plan(l, now, null, ctx(facts({ keeperUsdc: MARKET_DEPOSIT - 1n })));
     assert.deepEqual(none.actions, []);
     assert.match(none.notes.join("\n"), /mUSDC/);
+  });
+
+  it("makes a market only for what the league's SOL budget pays the rent of, and says so", () => {
+    const l = league({}, 5);
+    const two = plan(l, now, null, ctx(facts({ authorityLamports: 2n * MARKET_RENT_LAMPORTS + 1n })));
+    assert.deepEqual(slotsOf(two.actions, "create_market"), [0, 1]);
+    assert.match(two.notes.join("\n"), /market budget holds .* too little for 3 more market/);
+    const none = plan(l, now, null, ctx(facts({ authorityLamports: MARKET_RENT_LAMPORTS - 1n })));
+    assert.deepEqual(none.actions, []);
+    assert.match(none.notes.join("\n"), /market budget/);
+  });
+
+  it("still seeds a market that exists when the league's SOL budget is spent (a seed costs no rent)", () => {
+    const l = withMarkets(league({}, 3), 1);
+    const f = facts({ authorityLamports: 0n, markets: { 0: market({ seeded: false }) } });
+    assert.deepEqual(kinds(planActions(l, now, null, ctx(f))), ["seed_market"]);
   });
 
   it("spends nothing while the keeper wallet is nearly out of SOL", () => {
@@ -405,13 +422,14 @@ describe("FINISHED", () => {
   it("sweeps the fees alone when only they are left, and nothing when the authority is empty", () => {
     const l = finished(0, { creatorFeeClaimed: true });
     assert.deepEqual(kinds(planActions(l, end, null, ctx(facts({ authorityFees: 7n })))), ["sweep"]);
-    assert.deepEqual(planActions(l, end, null, ctx(facts())), []);
+    assert.deepEqual(planActions(l, end, null, ctx(facts({ authorityLamports: 0n }))), []);
   });
 
   it("claims no fee that is 0 or already claimed", () => {
-    assert.deepEqual(planActions(finished(0, { creatorFeeBps: 0 }), end, null, ctx()), []);
-    assert.deepEqual(planActions(finished(0, { pot: 19n, creatorFeeBps: 500 }), end, null, ctx()), []); // 19*5% rounds to 0
-    assert.deepEqual(planActions(finished(0, { creatorFeeClaimed: true }), end, null, ctx()), []);
+    const empty = ctx(facts({ authorityLamports: 0n }));
+    assert.deepEqual(planActions(finished(0, { creatorFeeBps: 0 }), end, null, empty), []);
+    assert.deepEqual(planActions(finished(0, { pot: 19n, creatorFeeBps: 500 }), end, null, empty), []); // 19*5% rounds to 0
+    assert.deepEqual(planActions(finished(0, { creatorFeeClaimed: true }), end, null, empty), []);
   });
 
   it("settles the markets of a league it did not make, and does nothing that only the creator may do", () => {
@@ -435,7 +453,7 @@ describe("CANCELLED", () => {
   const cancelled = (n: number) => withMarkets(league({ status: "CANCELLED", players: [slot(0)], playerCount: 1 }, 1), n);
 
   it("has nothing to do when nothing is left behind", () => {
-    const p = plan(cancelled(0), NOMINAL_END + 100, MARKS, ctx());
+    const p = plan(cancelled(0), NOMINAL_END + 100, MARKS, ctx(facts({ authorityLamports: 0n })));
     assert.deepEqual(p.actions, []);
     assert.equal(p.done, true);
   });
@@ -447,7 +465,7 @@ describe("CANCELLED", () => {
   });
 
   it("does not start it, create markets or run checkpoints", () => {
-    assert.deepEqual(planActions(cancelled(0), START_TS + 99_999, MARKS, ctx()), []);
+    assert.deepEqual(planActions(cancelled(0), START_TS + 99_999, MARKS, ctx(facts({ authorityLamports: 0n }))), []);
   });
 });
 
