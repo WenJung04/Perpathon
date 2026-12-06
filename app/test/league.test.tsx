@@ -777,10 +777,11 @@ describe("TradeTicket", () => {
   const mine = league.players[7];
   const fresh = slot(30, { stageNotional: chips(6_200) });
   const ticket = (s: SlotView | null = mine, over: Partial<Parameters<typeof TradeTicket>[0]> = {}) => {
-    const p = { address: Keypair.generate().publicKey, league, slot: s, marks: MARKS as Marks | null, prices: PRICES as typeof PRICES | null, clock: clockNow(), onTraded: vi.fn(), ...over };
+    const p = { address: Keypair.generate().publicKey, league, slot: s, marks: MARKS as Marks | null, prices: PRICES as typeof PRICES | null, clock: clockNow(), onTraded: vi.fn(), initialLeverage: 1, ...over };
     return { p, ...render(<TradeTicket {...p} />) };
   };
-  const amount = () => screen.getByLabelText("Amount in chips");
+  const amount = () => screen.getByLabelText("Margin in chips");
+  const leverage = (x: number) => fireEvent.change(screen.getByLabelText("Leverage"), { target: { value: String(x) } });
   const type = (v: string) => fireEvent.change(amount(), { target: { value: v } });
   const submit = () => screen.getByRole("button", { name: /^(Open|Enter|Waiting)/ });
 
@@ -826,7 +827,8 @@ describe("TradeTicket", () => {
 
   it("previews leverage, liquidation price and fee of a 19x long", () => {
     ticket(fresh);
-    type("190,000");
+    leverage(20);
+    type("9,500");
     const preview = screen.getByRole("group", { name: "Trade preview" });
     expect(within(preview).getByText("Leverage after trade").nextElementSibling).toHaveTextContent("19.2x");
     expect(within(preview).getByText("Liquidation price").nextElementSibling).toHaveTextContent("$97.22");
@@ -846,9 +848,38 @@ describe("TradeTicket", () => {
 
   it("refuses a trade past the leverage limit", () => {
     ticket(fresh);
-    type("250,000");
+    leverage(20);
+    type("12,500");
     expect(screen.getByText("That would take you above 20x leverage")).toBeInTheDocument();
     expect(submit()).toBeDisabled();
+  });
+
+  it("starts at 5x and turns the margin into a position", () => {
+    ticket(fresh, { initialLeverage: undefined });
+    expect(screen.getByLabelText("Leverage")).toHaveValue("5");
+    type("2,000");
+    const preview = screen.getByRole("group", { name: "Trade preview" });
+    expect(within(preview).getByText("Position size").nextElementSibling).toHaveTextContent("10,000 chips");
+    expect(submit()).toHaveAccessibleName("Open long, 10,000 chips");
+  });
+
+  it("shows the chips the runner has, has put to work and can still use, and fills the margin from a shortcut", () => {
+    ticket(fresh);
+    const chipsBox = screen.getByLabelText("Your chips");
+    expect(within(chipsBox).getByText("Your chips").nextElementSibling).toHaveTextContent("10,000");
+    expect(within(chipsBox).getByText("Free to trade").nextElementSibling).toHaveTextContent("10,000");
+    fireEvent.click(screen.getByRole("button", { name: "50%" }));
+    expect(amount()).toHaveValue("5000");
+  });
+
+  it("holds the margin to the chips that are free at the chosen leverage", () => {
+    ticket(mine);
+    type("9,000");
+    expect(screen.getByText("Not enough free chips for that margin. Raise the leverage or use less")).toBeInTheDocument();
+    expect(submit()).toBeDisabled();
+    leverage(5);
+    expect(screen.queryByText(/Not enough free chips/)).not.toBeInTheDocument();
+    expect(submit()).toBeEnabled();
   });
 
   it("says when a trade takes the runner's stage volume to 10,000", () => {

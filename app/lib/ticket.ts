@@ -23,14 +23,15 @@ export type ParsedChips = { ok: true; chips: number } | { ok: false; message: st
  * Reads the amount field: whole chips, with or without thousands separators. `message` is `null` for an empty field
  * (nothing wrong yet), else the sentence to show beside it.
  */
-export function parseChips(raw: string): ParsedChips {
+export function parseChips(raw: string, options: { min?: number } = {}): ParsedChips {
+  const min = options.min ?? MIN_TRADE_CHIPS;
   const text = raw.trim();
   if (text === "") return { ok: false, message: null };
   if (!/^(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)$/.test(text)) return { ok: false, message: "Use whole chips, like 1,000" };
   const digits = text.replace(/,/g, "");
   if (digits.length > MAX_DIGITS) return { ok: false, message: "That amount is too large" };
   const chips = Number(digits);
-  if (chips < MIN_TRADE_CHIPS) return { ok: false, message: `The minimum trade is ${MIN_TRADE_CHIPS} chips` };
+  if (chips < min) return { ok: false, message: min <= 1 ? "Enter an amount above zero" : `The minimum trade is ${min} chips` };
   return { ok: true, chips };
 }
 
@@ -57,6 +58,12 @@ export type TradePreview = {
   error: string | null;
   /** The runner already counts as active this stage. */
   activeNow: boolean;
+  /** Equity, in chips, once the trade has filled (its fee paid). */
+  equityAfter: number;
+  /** Notional of all the runner's positions, in chips, after the trade. */
+  notionalAfter: number;
+  /** The same before the trade. */
+  notionalNow: number;
   /** Stage volume after the trade, in chips. */
   stageAfter: number;
   /** The runner counts as active once this trade fills. */
@@ -87,8 +94,27 @@ export function previewTrade(args: {
     fee: Number(after.fee) / 1e6,
     traded: Number(after.traded) / 1e6,
     error: allowed ? null : postEquity <= 0n ? "Not enough chips for that trade" : `That would take you above ${league.maxLeverage}x leverage`,
+    equityAfter: Number(postEquity) / 1e6,
+    notionalAfter: Number(postNotional) / 1e6,
+    notionalNow: Number(notionalOf(slot, marks)) / 1e6,
     activeNow: slot.stageNotional >= ACTIVE_STAGE_NOTIONAL_E6,
     stageAfter: Number(stageAfterE6) / 1e6,
     activeAfter: stageAfterE6 >= ACTIVE_STAGE_NOTIONAL_E6,
   };
+}
+
+/**
+ * What the runner has and has put to work, in chips, when positions are counted at `leverage`: the margin in use is
+ * their notional divided by it, and the rest of their equity is free. (The program only knows the equity and the notional;
+ * the leverage setting is how the ticket turns one into the other.)
+ */
+export function chipFigures(
+  slot: Pick<SlotView, "cash" | "positions">,
+  marks: Marks,
+  leverage: number,
+): { equity: number; notional: number; inUse: number; free: number } {
+  const equity = Number(equityOf(slot, marks)) / 1e6;
+  const notional = Number(notionalOf(slot, marks)) / 1e6;
+  const inUse = notional / leverage;
+  return { equity, notional, inUse, free: Math.max(0, equity - inUse) };
 }

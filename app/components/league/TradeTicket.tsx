@@ -8,7 +8,7 @@ import { useId, useMemo, useState } from "react";
 import type { ChainClock } from "@/lib/hooks/useChainClock";
 import { checkpointNumber, formatChips, formatPrice } from "@/lib/league";
 import { ACTIVE_STAGE_NOTIONAL_E6, type Marks } from "@/lib/race";
-import { chipsToSize, parseChips, previewTrade } from "@/lib/ticket";
+import { chipFigures, chipsToSize, MIN_TRADE_CHIPS, parseChips, previewTrade } from "@/lib/ticket";
 import { sendPriced, toUserFacing } from "@/lib/tx";
 import { BUSY_LABEL, type Busy } from "./busy";
 
@@ -26,10 +26,15 @@ function Card({ children, headingId }: { children: React.ReactNode; headingId: s
   );
 }
 
+/** The leverage the slider starts on: enough to count as active with a fifth of the stack, far from the limit. */
+const DEFAULT_LEVERAGE = 5;
+
 /**
- * The trade ticket: market, long or short, an amount in chips (at least 100), and a preview of leverage, liquidation
- * price and fee before sending. It sends `tradeIxs` through `sendPriced` on the default 10 s price window, sizing the
- * trade at the price that actually goes into the transaction. `slot` is the connected wallet's own slot.
+ * The trade ticket: market, long or short, the margin to put in (chips) and a leverage slider, and a preview of the
+ * position, leverage, liquidation price and fee before sending. The position is margin x leverage chips of notional (at
+ * least 100). The chips in use are the runner's notional over the leverage setting, as on a cross-margin exchange: the
+ * program itself only knows equity and notional. It sends `tradeIxs` through `sendPriced` on the default 10 s price window,
+ * sizing the trade at the price that actually goes into the transaction. `slot` is the connected wallet's own slot.
  */
 export function TradeTicket({
   address,
@@ -39,6 +44,9 @@ export function TradeTicket({
   prices,
   clock,
   onTraded,
+  initialLeverage,
+  market: chosenMarket,
+  onMarketChange,
 }: {
   address: PublicKey;
   league: LeagueView;
@@ -48,26 +56,43 @@ export function TradeTicket({
   clock: ChainClock;
   /** Called after a trade landed, so the page reads the race again. */
   onTraded: () => void;
+  /** Where the leverage slider starts (default 5x, at most the league's limit). */
+  initialLeverage?: number;
+  /** The market, when the page chooses it (the chart shares it); without this the ticket keeps its own choice. */
+  market?: Market;
+  onMarketChange?: (market: Market) => void;
 }) {
   const headingId = useId();
+  const levId = useId();
   const amountId = useId();
   const hintId = useId();
   const errorId = useId();
   const wallet = useWallet();
   const { connection } = useConnection();
   const { setVisible } = useWalletModal();
-  const [market, setMarket] = useState<Market>("SOL");
+  const [ownMarket, setOwnMarket] = useState<Market>("SOL");
+  const market = chosenMarket ?? ownMarket;
+  const setMarket = onMarketChange ?? setOwnMarket;
   const [side, setSide] = useState<"long" | "short">("long");
   const [raw, setRaw] = useState("");
+  const [leverage, setLeverage] = useState(() => Math.max(1, Math.min(initialLeverage ?? DEFAULT_LEVERAGE, league.maxLeverage)));
   const [busy, setBusy] = useState<Busy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
 
-  const parsed = useMemo(() => parseChips(raw), [raw]);
+  // The amount typed is the margin; the position is that many chips times the leverage.
+  const parsed = useMemo(() => parseChips(raw, { min: 1 }), [raw]);
+  const positionChips = parsed.ok ? parsed.chips * leverage : 0;
+  const belowMinimum = parsed.ok && positionChips < MIN_TRADE_CHIPS;
   const preview = useMemo(
-    () => (parsed.ok && marks && slot ? previewTrade({ slot, league, marks, market, side, chips: parsed.chips }) : null),
-    [parsed, marks, slot, league, market, side],
+    () => (parsed.ok && !belowMinimum && marks && slot ? previewTrade({ slot, league, marks, market, side, chips: positionChips }) : null),
+    [parsed, belowMinimum, positionChips, marks, slot, league, market, side],
   );
+  const figures = useMemo(() => (marks && slot ? chipFigures(slot, marks, leverage) : null), [marks, slot, leverage]);
+  // The leverage setting is a promise to the runner: the margin of the positions they hold, and of this one, fits in their chips.
+  const notEnoughFree =
+    preview !== null && preview.error === null && preview.notionalAfter > preview.notionalNow && preview.notionalAfter / leverage > preview.equityAfter;
+  const tradeError = preview?.error ?? (notEnoughFree ? "Not enough free chips for that margin. Raise the leverage or use less" : null);
 
   if (!wallet.publicKey) {
     return (
@@ -94,18 +119,18 @@ export function TradeTicket({
   }
 
   const player = wallet.publicKey;
-  const message = parsed.ok ? null : parsed.message;
-  const blocked = busy !== null || !parsed.ok || !marks || !preview || preview.error !== null;
-  const amountText = parsed.ok ? formatChips(parsed.chips) : "";
+  const message = parsed.ok ? (belowMinimum ? `The minimum trade is ${MIN_TRADE_CHIPS} chips` : null) : parsed.message;
+  const blocked = busy !== null || !parsed.ok || belowMinimum || !marks || !preview || tradeError !== null;
+  const amountText = formatChips(positionChips);
   const buttonLabel = busy
     ? BUSY_LABEL[busy]
-    : !parsed.ok
+    : !parsed.ok || belowMinimum
       ? raw.trim() === "" ? "Enter an amount" : "Enter a valid amount"
       : !marks ? "Waiting for prices" : `Open ${side}, ${amountText} chips`;
 
   const submit = async () => {
     if (blocked || !parsed.ok) return;
-    const chips = parsed.chips;
+    const chips = positionChips;
     setBusy("preparing");
     setError(null);
     setConfirmed(false);
@@ -173,15 +198,52 @@ export function TradeTicket({
           Short
         </button>
       </div>
+      <dl className="num mb-3.5 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 rounded-lg bg-ground px-3 py-2.5 text-sm" aria-label="Your chips">
+        <dt className="text-muted">Your chips</dt>
+        <dd className="m-0 text-right font-semibold">{figures ? formatChips(figures.equity) : dash}</dd>
+        <dt className="text-muted">In positions (at {leverage}x)</dt>
+        <dd className="m-0 text-right font-semibold">{figures ? formatChips(figures.inUse) : dash}</dd>
+        <dt className="text-muted">Free to trade</dt>
+        <dd className="m-0 text-right font-semibold">{figures ? formatChips(figures.free) : dash}</dd>
+      </dl>
+      <div className="mb-3.5">
+        <div className="mb-1 flex items-baseline justify-between">
+          <label htmlFor={levId} className="text-[13px] font-semibold">
+            Leverage
+          </label>
+          <span aria-hidden="true" className="num text-lg font-bold">
+            {leverage}x
+          </span>
+        </div>
+        <input
+          id={levId}
+          type="range"
+          min={1}
+          max={league.maxLeverage}
+          step={1}
+          value={leverage}
+          aria-valuetext={`${leverage}x`}
+          className="block w-full accent-course"
+          onChange={(e) => {
+            setLeverage(Number(e.target.value));
+            setConfirmed(false);
+          }}
+        />
+        <div aria-hidden="true" className="num mt-0.5 flex justify-between text-xs text-muted">
+          <span>1x</span>
+          <span>{Math.round(league.maxLeverage / 2)}x</span>
+          <span>{league.maxLeverage}x</span>
+        </div>
+      </div>
       <label htmlFor={amountId} className="mb-1.5 block text-[13px] font-semibold">
-        Amount in chips
+        Margin in chips
       </label>
       <input
         id={amountId}
         type="text"
         inputMode="numeric"
         autoComplete="off"
-        placeholder="At least 100"
+        placeholder="Chips to put in"
         value={raw}
         aria-invalid={message !== null}
         aria-describedby={message ? errorId : hintId}
@@ -197,12 +259,35 @@ export function TradeTicket({
         </p>
       ) : (
         <p id={hintId} className="mb-0 mt-1.5 text-[13px] text-muted">
-          Chips of notional. Leverage is up to {league.maxLeverage}x.
+          Chips you put in. The position is margin x leverage.
         </p>
       )}
-      {preview?.error && <p className="mb-0 mt-1.5 text-[13px] font-semibold text-short">{preview.error}</p>}
+      {figures && figures.free > 0 && (
+        <div role="group" aria-label="Margin shortcuts" className="mt-2 grid grid-cols-3 gap-1.5">
+          {[
+            ["25%", 0.25],
+            ["50%", 0.5],
+            ["Max", 1],
+          ].map(([label, share]) => (
+            <button
+              key={label as string}
+              type="button"
+              className="min-h-9 rounded-lg border-[1.5px] border-[#D5DBEA] bg-panel px-1 text-[13px] font-bold text-ink hover:bg-ground"
+              onClick={() => {
+                setRaw(String(Math.max(1, Math.floor(figures.free * (share as number)))));
+                setConfirmed(false);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {tradeError && <p className="mb-0 mt-1.5 text-[13px] font-semibold text-short">{tradeError}</p>}
       <div role="group" aria-label="Trade preview">
         <dl className="num my-3.5 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-sm">
+          <dt className="text-muted">Position size</dt>
+          <dd className="m-0 text-right font-semibold">{parsed.ok && !belowMinimum ? `${formatChips(positionChips)} chips` : dash}</dd>
           <dt className="text-muted">Leverage after trade</dt>
           <dd className="m-0 text-right font-semibold">{preview && Number.isFinite(preview.leverage) ? `${preview.leverage.toFixed(1)}x` : dash}</dd>
           <dt className="text-muted">Liquidation price</dt>
