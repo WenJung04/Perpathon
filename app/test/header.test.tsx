@@ -8,6 +8,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: nav.push }),
 }));
 
+// The strip reads prices and history over fetch, which a header test has no server for.
+vi.mock("@/lib/hooks/useMarketStats", () => {
+  const view = { price: 152.31, stats: { changePct: 2.4, high: 155.1, low: 148.2, points: [150, 151, 153] } };
+  return { useMarketStats: () => ({ SOL: view, BTC: view, ETH: view }) };
+});
+
 import { Providers } from "@/components/Providers";
 import { SiteHeader } from "@/components/SiteHeader";
 
@@ -74,6 +80,15 @@ describe("SiteHeader", () => {
     expect(button).toHaveAttribute("type", "button");
     button.click();
     expect(nav.push).toHaveBeenCalledWith("/#get-started");
+  });
+
+  it("shows the market strip on every page", () => {
+    for (const path of ["/", "/stats", "/league/7xKpQ2mW"]) {
+      const { unmount } = renderHeader(path);
+      const strip = screen.getByRole("region", { name: "Market prices" });
+      expect(within(strip).getAllByText("$152.31")).toHaveLength(3);
+      unmount();
+    }
   });
 
   it("has a wallet button that offers to connect when no wallet is connected", () => {

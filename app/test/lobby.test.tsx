@@ -42,6 +42,11 @@ vi.mock("@/lib/hooks/useUsdcBalance", () => ({
 vi.mock("@/lib/hooks/useSolBalance", () => ({
   useSolBalance: () => ({ lamports: h.lamports, loading: false, error: null, refresh: h.refreshSol }),
 }));
+// The market cards read prices and history over fetch; these tests count fetch calls (the faucet), so they get fixed numbers.
+vi.mock("@/lib/hooks/useMarketStats", () => {
+  const view = { price: 152.31, stats: { changePct: 2.4, high: 155.1, low: 148.2, points: [150, 151, 153] } };
+  return { useMarketStats: () => ({ SOL: view, BTC: view, ETH: view }) };
+});
 vi.mock("@perpathon/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@perpathon/client")>()),
   fetchAllLeagues: h.fetchAllLeagues,
@@ -158,6 +163,12 @@ describe("lobby: hero and how it works", () => {
       expect(within(how).getByRole("heading", { name: title })).toBeInTheDocument();
     }
     expect(within(how).getByText(/Watching instead\?/)).toBeInTheDocument();
+  });
+
+  it("shows a card for each market", () => {
+    render(<Home />);
+    const markets = screen.getByRole("region", { name: "Markets" });
+    expect(within(markets).getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["SOL/USD", "BTC/USD", "ETH/USD"]);
   });
 });
 

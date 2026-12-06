@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { DevnetPill } from "./DevnetPill";
+import { MarketStrip } from "./market/MarketStrip";
 import { WalletButton } from "./WalletButton";
 
 type NavItem = { label: string; href: string; section: (pathname: string) => "exact" | "within" | null };
@@ -22,7 +23,7 @@ export const GET_STARTED_HREF = "/#get-started";
 
 /**
  * The navy bar: wordmark, Races / Stats (current item underlined in finish yellow), the devnet pill,
- * "Get test USDC" and the wallet button. Matches the header of the canvas mockups.
+ * "Get test USDC" and the wallet button, and under them the live market strip. Matches the header of the canvas mockups.
  */
 export function SiteHeader() {
   const pathname = usePathname() ?? "/";
@@ -66,6 +67,7 @@ export function SiteHeader() {
         </button>
         <WalletButton />
       </div>
+      <MarketStrip />
     </header>
   );
 }

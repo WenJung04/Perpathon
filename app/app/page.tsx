@@ -5,6 +5,7 @@ import { CreateRaceDialog } from "@/components/lobby/CreateRaceDialog";
 import { GetStarted } from "@/components/lobby/GetStarted";
 import { Hero } from "@/components/lobby/Hero";
 import { HowItWorks } from "@/components/lobby/HowItWorks";
+import { MarketCards } from "@/components/lobby/MarketCards";
 import { NextRaceCard } from "@/components/lobby/NextRaceCard";
 import { RacesTable } from "@/components/lobby/RacesTable";
 import { useChainClock } from "@/lib/hooks/useChainClock";
@@ -12,7 +13,7 @@ import { useFunds } from "@/lib/hooks/useFunds";
 import { useLeagues } from "@/lib/hooks/useLeagues";
 import { pickNextRace } from "@/lib/races";
 
-/** The lobby: the headline, the next open race, how a race works, every race, and where to get test money. */
+/** The lobby: the headline, the next open race, the live markets, how a race works, every race, and where to get test money. */
 export default function Home() {
   const { leagues, loading, error, refresh } = useLeagues();
   const clock = useChainClock({ tickMs: 1000 });
@@ -36,6 +37,7 @@ export default function Home() {
           onCreate={() => setCreating(true)}
         />
       </section>
+      <MarketCards />
       <HowItWorks />
       <RacesTable races={leagues} failed={leagues === null && !loading && error !== null} nowSecs={nowSecs} onCreate={() => setCreating(true)} />
       <GetStarted funds={funds} />
