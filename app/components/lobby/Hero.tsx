@@ -14,9 +14,12 @@ export function Hero({ next, onCreate }: { next: LeagueEntry | null; onCreate: (
       <h1 className="m-0 font-display text-[56px] font-extrabold leading-[0.9] tracking-[-0.01em] sm:text-[88px] lg:text-[112px]">
         Outlast <span className="block">the market.</span>
       </h1>
-      <p className="mb-7 mt-[22px] max-w-[600px] text-lg text-body">
+      <p className="mb-3 mt-[22px] max-w-[600px] text-lg text-body">
         Everyone gets the same 10,000 chips. Trade SOL, BTC and ETH with up to 20x. At every checkpoint the bottom quarter is out, and
         whoever is left splits the pot. The most you can lose is your buy-in.
+      </p>
+      <p className="mb-7 mt-0 max-w-[600px] text-lg font-semibold text-ink">
+        Don&apos;t want to trade? Bet on who survives. The markets settle themselves from the race result.
       </p>
       <div className="flex flex-wrap gap-3">
         {next && (

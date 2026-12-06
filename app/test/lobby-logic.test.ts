@@ -1,4 +1,4 @@
-import type { LeagueView } from "@perpathon/client";
+import type { LeagueView, SlotView } from "@perpathon/client";
 import { Keypair, type PublicKey } from "@solana/web3.js";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -11,7 +11,18 @@ import {
   randomLeagueId,
   RACE_DEFAULTS,
 } from "@/lib/createRace";
-import { formatCountdown, formatInterval, pickNextRace, raceBib, raceKind, raceName, raceStatus, sortRaces } from "@/lib/races";
+import {
+  formatCountdown,
+  formatInterval,
+  pickNextRace,
+  pickSpotlight,
+  raceBib,
+  raceKind,
+  raceName,
+  raceStatus,
+  sortRaces,
+  topStackChips,
+} from "@/lib/races";
 
 const NOW = 1_800_000_000;
 
@@ -252,5 +263,55 @@ describe("buildCreateParams", () => {
   it("asks for about 0.38 SOL: the market budget plus the league and vault rent", () => {
     expect(CREATE_RACE_LAMPORTS).toBe(375_000_000);
     expect(CREATE_RACE_LAMPORTS).toBeGreaterThan(Number(RACE_DEFAULTS.marketBudgetLamports) + 51_893_760 + 2_039_280);
+  });
+});
+
+describe("pickSpotlight", () => {
+  const finishedWith = (over: Partial<LeagueView> = {}) => entry({ status: "FINISHED", startTs: NOW - 9000, ...over });
+
+  it("prefers a live race, the one that started last", () => {
+    const olderLive = entry({ status: "LIVE", startTs: NOW - 3000 });
+    const newerLive = entry({ status: "LIVE", startTs: NOW - 1000 });
+    const done = finishedWith({ pot: 900_000_000n });
+    expect(pickSpotlight([done, olderLive, newerLive], NOW)).toEqual({ kind: "live", entry: newerLive });
+  });
+
+  it("falls back to the finished race with the biggest pot, the later one on a tie", () => {
+    const small = finishedWith({ pot: 30_000_000n, startTs: NOW - 100 });
+    const big = finishedWith({ pot: 100_000_000n, startTs: NOW - 5000 });
+    const bigLater = finishedWith({ pot: 100_000_000n, startTs: NOW - 4000 });
+    expect(pickSpotlight([small, big], NOW)).toEqual({ kind: "finished", entry: big });
+    expect(pickSpotlight([small, big, bigLater], NOW)).toEqual({ kind: "finished", entry: bigLater });
+  });
+
+  it("has nothing to show for no races, or only cancelled and starting ones", () => {
+    expect(pickSpotlight([], NOW)).toBeNull();
+    expect(pickSpotlight([entry({ status: "CANCELLED" }), entry({ startTs: NOW - 5 })], NOW)).toBeNull();
+  });
+});
+
+describe("topStackChips", () => {
+  const slot = (index: number, status: SlotView["status"], finalEquity: bigint): SlotView => ({
+    index,
+    owner: Keypair.generate().publicKey,
+    spectatorMarket: null,
+    cash: 0n,
+    finalEquity,
+    stageNotional: 0n,
+    positions: { SOL: { size: 0n, entry: 0n }, BTC: { size: 0n, entry: 0n }, ETH: { size: 0n, entry: 0n } },
+    status,
+    outAtCheckpoint: 0,
+    claimed: false,
+    joinIndex: index,
+  });
+
+  it("is the best survivor's final stack in whole chips", () => {
+    const players = [slot(0, "SURVIVOR", 12_480_000_000n), slot(1, "SURVIVOR", 14_210_500_000n), slot(2, "CUT", 99_000_000_000n)];
+    expect(topStackChips(view({ players }))).toBe(14_210);
+  });
+
+  it("is null when nobody survived", () => {
+    expect(topStackChips(view({ players: [slot(0, "CUT", 5_000_000_000n)] }))).toBeNull();
+    expect(topStackChips(view())).toBeNull();
   });
 });

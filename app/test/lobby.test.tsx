@@ -256,7 +256,7 @@ describe("lobby: next race card", () => {
   });
 
   it("has a card for the empty case that offers to create a race", async () => {
-    serve(finished());
+    serve();
     render(<Home />);
     const card = await screen.findByRole("article", { name: "No race is open" });
     expect(within(card).getByText(/No race is open for entry right now/)).toBeInTheDocument();
@@ -368,6 +368,55 @@ describe("lobby: next race card", () => {
     serve(full, starting());
     render(<Home />);
     expect(await screen.findByRole("article", { name: "Next race: Sprint 0013" })).toBeInTheDocument();
+  });
+});
+
+describe("lobby: race spotlight (no race is open)", () => {
+  it("shows the live race instead of 'No race is open'", async () => {
+    const run = live();
+    serve(run, finished());
+    render(<Home />);
+    const card = await screen.findByRole("article", { name: "Live now: Sprint 0012" });
+    expect(within(card).getByText("3 of 4")).toBeInTheDocument(); // checkpoint 3 of 4 is the next one
+    expect(within(card).getByText("16 of 24")).toBeInTheDocument();
+    expect(within(card).getByText("240 mUSDC")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Watch the race" })).toHaveAttribute("href", `/league/${run.address.toBase58()}`);
+    expect(screen.queryByRole("article", { name: "No race is open" })).not.toBeInTheDocument();
+  });
+
+  it("shows the finished race with the biggest pot, with its top stack and trades", async () => {
+    const done = finished();
+    done.league.players[0].finalEquity = 14_210_000_000n;
+    done.league.tradeCount = 212n;
+    serve(done);
+    render(<Home />);
+    const card = await screen.findByRole("article", { name: "Finished race: Sprint 0011" });
+    expect(within(card).getByText("5 of 30")).toBeInTheDocument();
+    expect(within(card).getByText("14,210 chips")).toBeInTheDocument();
+    expect(within(card).getByText("300 mUSDC")).toBeInTheDocument();
+    expect(within(card).getByText("212")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "See the results" })).toHaveAttribute("href", `/league/${done.address.toBase58()}`);
+  });
+
+  it("still offers to create a race", async () => {
+    serve(live());
+    render(<Home />);
+    const card = await screen.findByRole("article", { name: "Live now: Sprint 0012" });
+    fireEvent.click(within(card).getByRole("button", { name: "Create a race" }));
+    expect(screen.getByRole("dialog", { name: "Create a race" })).toBeInTheDocument();
+  });
+
+  it("gives way to a race that is open to join", async () => {
+    serve(live(), starting());
+    render(<Home />);
+    await screen.findByRole("article", { name: "Next race: Sprint 0013" });
+    expect(screen.queryByRole("article", { name: /Live now/ })).not.toBeInTheDocument();
+  });
+
+  it("tells the visitor who is only watching that they can bet on who survives", async () => {
+    serve();
+    render(<Home />);
+    expect(await screen.findByText(/Bet on who survives/)).toBeInTheDocument();
   });
 });
 

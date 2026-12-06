@@ -108,6 +108,31 @@ export function pickNextRace(entries: readonly LeagueEntry[], nowSecs: number): 
   return sortRaces(open, nowSecs)[0] ?? null;
 }
 
+export type Spotlight = { kind: "live" | "finished"; entry: LeagueEntry };
+
+/**
+ * What the lobby hero shows when no race can be joined: the live race that started last, else the finished race with the
+ * biggest pot (the latest finished race is often a three-runner test), else `null`.
+ */
+export function pickSpotlight(entries: readonly LeagueEntry[], nowSecs: number): Spotlight | null {
+  const live = sortRaces(entries, nowSecs).find((e) => raceStatus(e.league, nowSecs).stage === "live");
+  if (live) return { kind: "live", entry: live };
+  const finished = entries
+    .filter((e) => e.league.status === "FINISHED")
+    .sort((a, b) => {
+      if (a.league.pot !== b.league.pot) return a.league.pot > b.league.pot ? -1 : 1;
+      return b.league.startTs - a.league.startTs;
+    });
+  return finished[0] ? { kind: "finished", entry: finished[0] } : null;
+}
+
+/** The best survivor's final stack in whole chips (`finalEquity` is e6), or `null` when nobody survived. */
+export function topStackChips(league: LeagueView): number | null {
+  const stacks = league.players.filter((p) => p.status === "SURVIVOR").map((p) => p.finalEquity);
+  if (stacks.length === 0) return null;
+  return Number(stacks.reduce((a, b) => (b > a ? b : a)) / 1_000_000n);
+}
+
 /** The runners column: who is in, left, or survived. */
 export function runnersLabel(league: LeagueView): string {
   const count = (status: string) => league.players.filter((p) => p.status === status).length;

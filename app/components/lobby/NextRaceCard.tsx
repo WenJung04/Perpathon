@@ -34,6 +34,8 @@ const BUSY_LABEL: Record<TxStatus | "preparing", string> = {
 const wide = "inline-flex min-h-12 w-full items-center justify-center rounded-[10px] px-4 py-3.5 text-base font-bold no-underline";
 const dark = `${wide} bg-ink text-white hover:bg-[#1a2750] hover:text-white disabled:opacity-60`;
 const outlined = `${wide} border-2 border-ink bg-panel text-ink hover:bg-ground hover:text-ink`;
+/** The card's two button styles, for the spotlight card beside it. */
+export { dark as cardDark, outlined as cardOutlined };
 
 /**
  * The yellow-topped card for the nearest open race: its countdown and terms, and one button whose meaning follows the

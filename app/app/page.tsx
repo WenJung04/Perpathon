@@ -7,11 +7,12 @@ import { Hero } from "@/components/lobby/Hero";
 import { HowItWorks } from "@/components/lobby/HowItWorks";
 import { MarketCards } from "@/components/lobby/MarketCards";
 import { NextRaceCard } from "@/components/lobby/NextRaceCard";
+import { RaceSpotlightCard } from "@/components/lobby/RaceSpotlightCard";
 import { RacesTable } from "@/components/lobby/RacesTable";
 import { useChainClock } from "@/lib/hooks/useChainClock";
 import { useFunds } from "@/lib/hooks/useFunds";
 import { useLeagues } from "@/lib/hooks/useLeagues";
-import { pickNextRace } from "@/lib/races";
+import { pickNextRace, pickSpotlight } from "@/lib/races";
 
 /** The lobby: the headline, the next open race, the live markets, how a race works, every race, and where to get test money. */
 export default function Home() {
@@ -23,19 +24,25 @@ export default function Home() {
   // Countdowns and "is registration still open" follow the chain clock, as the program does.
   const nowSecs = clock.nowSecs();
   const next = leagues ? pickNextRace(leagues, nowSecs) : null;
+  // With no race to join, the hero shows the live race, else the biggest finished one, rather than "No race is open".
+  const spotlight = leagues && !next ? pickSpotlight(leagues, nowSecs) : null;
 
   return (
     <main className="mx-auto flex w-full max-w-[1360px] flex-col gap-12 px-4 pb-14 pt-8 sm:px-8 sm:pt-12">
       <section aria-label="Intro" className="flex flex-wrap items-center gap-x-14 gap-y-10">
         <Hero next={next} onCreate={() => setCreating(true)} />
-        <NextRaceCard
-          entry={next}
-          loading={leagues === null}
-          nowSecs={nowSecs}
-          funds={funds}
-          onChanged={() => void refresh()}
-          onCreate={() => setCreating(true)}
-        />
+        {spotlight ? (
+          <RaceSpotlightCard spotlight={spotlight} onCreate={() => setCreating(true)} />
+        ) : (
+          <NextRaceCard
+            entry={next}
+            loading={leagues === null}
+            nowSecs={nowSecs}
+            funds={funds}
+            onChanged={() => void refresh()}
+            onCreate={() => setCreating(true)}
+          />
+        )}
       </section>
       <MarketCards />
       <HowItWorks />
