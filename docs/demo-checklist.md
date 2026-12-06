@@ -48,7 +48,7 @@ Facts that shape the plan: a Sprint is 4 checkpoints, 10 minutes apart (race tim
 
 **The day before**
 - [ ] Production deployed (`vercel --prod`) and part A done on it or on the preview with the same settings. The production URL has no Vercel login wall for friends.
-- [ ] `NEXT_PUBLIC_RPC_URL` set to a dedicated devnet RPC (a throwaway key, never the one in `.env`; it is public in the browser). Redeploy after changing it.
+- [ ] `RPC_UPSTREAM_URL` set on Vercel (Sensitive) to a dedicated devnet RPC with a key of its own. The browser reaches it only through `/api/rpc`; leave `NEXT_PUBLIC_RPC_URL` unset. Redeploy after changing it.
 - [ ] Keeper wallet: at least 1 SOL and 450 mUSDC (50 per market for the first 8 runners, from the faucet in 1,000 chunks).
 - [ ] Tell friends: install Phantom or Solflare, switch to devnet, get SOL at faucet.solana.com before the evening, then use "Get test USDC" on the site. Ask for 4 to 8 runners.
 - [ ] A hotspot or a wired connection for the recording machine, OBS (or Loom) at 1080p, two browser windows (host wallet and a viewer wallet), a third window with the Solana Explorer.
@@ -80,7 +80,7 @@ The demo section is 80 s but the race is 40 min: it is edited down from clips, n
 
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
-| Lobby stays on "Loading races", or "Races could not be loaded"; Network tab shows 429 | Public devnet RPC rate limit | Set `NEXT_PUBLIC_RPC_URL` to a dedicated devnet RPC and redeploy. It is public in the browser: use a throwaway key, never the Helius key from `.env`. |
+| Lobby stays on "Loading races", or "Races could not be loaded"; Network tab shows 429 | The RPC provider's limit (the relay is on the public devnet node because `RPC_UPSTREAM_URL` is unset) | Set `RPC_UPSTREAM_URL` on Vercel to a dedicated devnet RPC and redeploy. The key stays on the server. |
 | "Prices are unavailable, try again" on every trade; `/api/price` returns 502 | `PYTH_API_KEY` missing or wrong in Vercel for this environment (Production versus Preview), or Pyth is down | Vercel dashboard > Logs: `[api/price] Pyth Pro failed: ...` (the key is masked). Fix the variable, then redeploy (a variable change only applies to new deployments). |
 | "Too many price requests, wait a moment" | One IP is over 20 requests per 10 s (shared Wi-Fi, several tabs) | Wait 10 s, close extra tabs, or use a hotspot. |
 | "Prices took too long to arrive" | `/api/price` took over 8 s (Pyth slow) | Try again; if it repeats, check Pyth status and the Vercel logs. |

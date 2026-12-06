@@ -28,7 +28,7 @@ describe("client code", () => {
 
   it.each(files)("%s does not reference a server secret", (file) => {
     const text = readFileSync(path.join(ROOT, file), "utf8");
-    expect(text).not.toMatch(/PYTH_API_KEY|HELIUS_RPC_URL|NEXT_PUBLIC_PYTH|NEXT_PUBLIC_HELIUS/);
+    expect(text).not.toMatch(/PYTH_API_KEY|HELIUS_RPC_URL|RPC_UPSTREAM_URL|NEXT_PUBLIC_PYTH|NEXT_PUBLIC_HELIUS|NEXT_PUBLIC_RPC_UPSTREAM/);
   });
 });
 

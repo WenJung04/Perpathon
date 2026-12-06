@@ -7,7 +7,7 @@ import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
 import type { ConnectionConfig } from "@solana/web3.js";
 import type { ReactNode } from "react";
-import { RPC_URL } from "@/lib/env";
+import { rpcEndpoint } from "@/lib/env";
 
 // Wallets that implement the Wallet Standard (Phantom, Solflare, Backpack...) announce themselves and are
 // listed by autodetect; when one of them is installed that entry wins over the adapter below of the same name.
@@ -18,10 +18,11 @@ const WALLET_ADAPTERS: Adapter[] = [new PhantomWalletAdapter(), new SolflareWall
 const CONNECTION_CONFIG: ConnectionConfig = { commitment: "confirmed" };
 
 /**
- * Wraps the app in the Solana connection (the public RPC), the wallet (Wallet Standard autodetect,
- * reconnecting to the last wallet) and the connect-wallet modal. Wallet modal styles are in globals.css.
+ * Wraps the app in the Solana connection (through the page's own `/api/rpc` relay, so the RPC provider's key stays on the
+ * server), the wallet (Wallet Standard autodetect, reconnecting to the last wallet) and the connect-wallet modal. Wallet
+ * modal styles are in globals.css.
  */
-export function Providers({ children, endpoint = RPC_URL }: { children: ReactNode; endpoint?: string }) {
+export function Providers({ children, endpoint = rpcEndpoint() }: { children: ReactNode; endpoint?: string }) {
   return (
     <ConnectionProvider endpoint={endpoint} config={CONNECTION_CONFIG}>
       <WalletProvider wallets={WALLET_ADAPTERS} autoConnect>

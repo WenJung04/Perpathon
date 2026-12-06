@@ -20,7 +20,8 @@ describe("useProgram", () => {
     wallet.current = undefined;
     const { result } = renderHook(() => useProgram(), { wrapper });
     expect(result.current.programId.equals(PROGRAM_ID)).toBe(true);
-    expect(result.current.provider.connection.rpcEndpoint).toBe("https://api.devnet.solana.com");
+    // the relay on the page's own origin, never an RPC provider's address
+    expect(result.current.provider.connection.rpcEndpoint).toBe(`${window.location.origin}/api/rpc`);
     // a throwaway key stands in for the wallet; it never signs anything
     expect(result.current.provider.publicKey).toBeDefined();
   });

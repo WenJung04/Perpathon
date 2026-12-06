@@ -142,18 +142,21 @@ npm run dev -w app                   # http://localhost:3000
 npm test -w app                      # vitest; `npm run build -w app` builds it, `npm run typecheck` checks all packages
 ```
 
-Next reads `app/.env.local`, not the root `.env` (that one belongs to the scripts and the keeper). Without any variable the app runs against devnet's public RPC and everything works except prices: trades, liquidations and checkpoints need `PYTH_API_KEY`.
+Next reads `app/.env.local`, not the root `.env` (that one belongs to the scripts and the keeper). Without any variable the app runs against devnet's public RPC (through its own `/api/rpc` relay) and everything works except prices: trades, liquidations and checkpoints need `PYTH_API_KEY`.
 
 ### Environment variables
 
 | Name | Read by | Secret? | Needed? |
 | --- | --- | --- | --- |
-| `NEXT_PUBLIC_RPC_URL` | the browser bundle (`app/lib/env.ts`), inlined at build time | **No: public.** Anyone can read it in the page source, so use a throwaway key, never the one from `.env`. | Optional. Default `https://api.devnet.solana.com`, which answers 429 under load; set a dedicated devnet RPC for demos. A change needs a new deploy. |
+| `RPC_UPSTREAM_URL` | `/api/rpc` only (`app/lib/server/rpc-relay.ts`) | **Yes. Server only.** The URL holds the provider's API key; use a key of its own, not the one the keeper uses, so it can be revoked alone. Mark it Sensitive on Vercel. | Recommended. The browser's connection goes to `/api/rpc` on the site itself, which relays an allowlist of calls to this URL. Unset, the relay uses `https://api.devnet.solana.com`, which answers 429 under load. |
+| `NEXT_PUBLIC_RPC_URL` | the browser bundle (`app/lib/env.ts`), inlined at build time | **No: public.** Anyone can read it in the page source. | Leave it unset. If set, the browser skips the relay and talks to that URL directly, so it must be a throwaway key. A change needs a new deploy. |
 | `PYTH_API_KEY` | `/api/price` only (`app/lib/server/pyth.ts`) | **Yes. Server only.** Never `NEXT_PUBLIC_`. | Required for any trade, liquidation or checkpoint. Without it `/api/price` answers 502 and the log says `PYTH_API_KEY is not set`. |
 | `PYTH_PRO_REST_URL` | `/api/price` only | No | Optional. Default `https://pyth-lazer.dourolabs.app/v1/latest_price`. |
 | `HELIUS_RPC_URL`, `KEYPAIR_PATH` | scripts and the keeper (root `.env`) | **Yes** | Not read by the app. Never set them on Vercel. |
 
-The faucet route has no variable. `app/test/no-secrets-in-client.test.ts` fails if a secret name reaches client code or if a `lib/server/*` file lacks `import "server-only"`; after a build, `grep -rE "PYTH_API_KEY|HELIUS_RPC_URL|KEYPAIR_PATH" app/.next/static` must print nothing.
+The faucet route has no variable. `app/test/no-secrets-in-client.test.ts` fails if a secret name reaches client code or if a `lib/server/*` file lacks `import "server-only"`; after a build, `grep -rE "PYTH_API_KEY|HELIUS_RPC_URL|RPC_UPSTREAM_URL|KEYPAIR_PATH" app/.next/static` must print nothing.
+
+**The RPC relay.** `/api/rpc` answers only a page of this site (Origin or Sec-Fetch-Site), one JSON-RPC call at a time (8 KB at most), and only the eight methods the app calls: `getAccountInfo`, `getMultipleAccounts`, `getBalance`, `getLatestBlockhash`, `getBlockHeight`, `getSignatureStatuses`, `getProgramAccounts` (Perpathon's own accounts, with a filter) and `sendTransaction` (only a transaction with a Perpathon or pm-AMM instruction). Each address gets 100 calls per 10 s (10 program scans of those), everyone together 500. The call sent to the provider is rebuilt from the checked parts with no header of the caller's, and the provider's URL, host and key are scrubbed from whatever comes back; a failing provider is reported as a generic 502 or 504. The Origin check stops other websites from using the relay, not a script that sets the header, so the allowlist and the limits are what hold against a script. The limits are per server instance.
 
 ### Deploy on Vercel
 
@@ -161,7 +164,7 @@ One Vercel project, **Root Directory `app`**. The app imports the workspace pack
 
 1. `npm i -g vercel`, then `vercel login`.
 2. From the repo root: `vercel link`. Create a new project (say `perpathon`) and answer `app` to "In which directory is your code located?". The CLI writes `.vercel/` (git-ignored).
-3. In the dashboard (Settings > Environment Variables) add `PYTH_API_KEY` (mark it Sensitive) and `NEXT_PUBLIC_RPC_URL` for Production and Preview, then Settings > General > Node.js Version: 24.x.
+3. In the dashboard (Settings > Environment Variables) add `PYTH_API_KEY` and `RPC_UPSTREAM_URL` (mark both Sensitive) for Production and Preview, then Settings > General > Node.js Version: 24.x.
 4. `vercel` from the repo root makes a Preview deployment and prints its URL; `vercel --prod` makes the production one. Preview URLs sit behind Vercel Authentication by default (Settings > Deployment Protection), so friends need the production domain or protection switched off.
 5. Check it: open `<url>/api/price` (JSON with `messageHex` and three prices), then follow `docs/demo-checklist.md`.
 

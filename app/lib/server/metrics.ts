@@ -6,6 +6,7 @@ import { metric } from "@vercel/functions";
 
 export type PriceOutcome = "ok" | "cached" | "error" | "limited";
 export type FaucetOutcome = "ok" | "invalid" | "refused" | "timeout" | "error";
+export type RpcOutcome = "ok" | "rejected" | "limited" | "upstream_error" | "timeout";
 
 /** `metric()` is synchronous and cheap, but telemetry must never be the reason a request fails. */
 function emit(name: string, value: number, tags: Record<string, string>): void {
@@ -28,4 +29,9 @@ export function recordPriceFetch(outcome: PriceOutcome, fetchMs?: number): void 
 
 export function recordFaucetRequest(outcome: FaucetOutcome): void {
   emit("faucet.request", 1, { outcome });
+}
+
+/** One `rpc.request` per call to the relay. `method` is one of the few the relay serves, or "other" (still bounded). */
+export function recordRpcRequest(outcome: RpcOutcome, method: string): void {
+  emit("rpc.request", 1, { outcome, method });
 }
