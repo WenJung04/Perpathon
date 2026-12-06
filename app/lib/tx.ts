@@ -96,8 +96,16 @@ function safeDetail(text: string): string {
   return clean.length > 400 ? `...${clean.slice(-400)}` : clean;
 }
 
-/** Turns anything thrown while sending a transaction into a `UserFacingError`. */
+/** Turns anything thrown while sending a transaction into a `UserFacingError`. An unrecognised error also logs its technical detail to the console. */
 export function toUserFacing(error: unknown): UserFacingError {
+  const result = classify(error);
+  if (result.code === "unknown" && typeof console !== "undefined") {
+    console.error("[perpathon] unrecognised error:", result.detail ?? safeDetail(errorText(error)));
+  }
+  return result;
+}
+
+function classify(error: unknown): UserFacingError {
   if (error instanceof UserFacingError) return error;
   const text = errorText(error);
   const detail = safeDetail(text);
