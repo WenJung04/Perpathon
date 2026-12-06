@@ -111,10 +111,10 @@ export function TradeTicket({
     setConfirmed(false);
     try {
       await sendPriced(
-        (update) => {
+        (update, precedingIxs) => {
           // Sized at the price that goes into the transaction, so the notional is what was asked for (and at least 100 chips).
           const size = chipsToSize(chips, marksE6(update)[market]);
-          return tradeIxs(update, { player, league: address, market, sizeDelta: side === "long" ? size : -size });
+          return tradeIxs(update, { player, league: address, market, sizeDelta: side === "long" ? size : -size, precedingIxs });
         },
         { wallet, connection, clock, onStatus: setBusy },
       );

@@ -74,7 +74,7 @@ export function CrankBar({
     });
   const checkpoint = () =>
     run("checkpoint", (player) =>
-      sendPriced((update) => runCheckpointIxs(update, { cranker: player, league: address }), {
+      sendPriced((update, precedingIxs) => runCheckpointIxs(update, { cranker: player, league: address, precedingIxs }), {
         wallet,
         connection,
         clock,
@@ -86,7 +86,7 @@ export function CrankBar({
     );
   const liquidate = (row: RankedRow) =>
     run(`liquidate:${row.slot}`, (player) =>
-      sendPriced((update) => liquidateIxs(update, { cranker: player, league: address, slot: row.slot }), {
+      sendPriced((update, precedingIxs) => liquidateIxs(update, { cranker: player, league: address, slot: row.slot, precedingIxs }), {
         wallet,
         connection,
         clock,

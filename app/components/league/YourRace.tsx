@@ -50,7 +50,7 @@ export function YourRace({
     setBusy({ market, status: "preparing" });
     setError(null);
     try {
-      await sendPriced((update) => tradeIxs(update, { player, league: address, market, sizeDelta: -size }), {
+      await sendPriced((update, precedingIxs) => tradeIxs(update, { player, league: address, market, sizeDelta: -size, precedingIxs }), {
         wallet,
         connection,
         clock,

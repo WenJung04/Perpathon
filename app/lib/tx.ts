@@ -5,6 +5,7 @@
 // Never shows an unknown error's own text: RPC and fetch errors can carry the endpoint URL (which may hold a key).
 import { customErrorCode, failedProgram, PERPATHON_IDL, PM_AMM_PROGRAM_ID, STALE_PRICE, type ProUpdate } from "@perpathon/client";
 import {
+  ComputeBudgetProgram,
   Transaction,
   type Connection,
   type Keypair,
@@ -304,6 +305,18 @@ export type SendPricedOptions = SendTxOptions & {
   onRetry?: (attempt: number) => void;
 };
 
+/**
+ * A priced transaction carries a compute-budget pair of its own. A wallet (Phantom) puts compute-budget instructions of its
+ * own in front of a transaction that has none, which moves the program instruction two places and breaks the ed25519 check
+ * (its offsets name the program instruction's index). With ours in front the wallet leaves the transaction alone, and the
+ * builders are told how many instructions precede their pair (`build`'s second argument).
+ */
+// A function, not a constant: building the instructions at import time breaks under jsdom (a Uint8Array from another realm).
+const pricedBefore = (): TransactionInstruction[] => [
+  ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }),
+  ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1 }),
+];
+
 /** Extra price fetches allowed, per attempt, for a price already stale on arrival, before the chain is left to decide. */
 const MAX_STALE_REFETCHES = 2;
 
@@ -331,10 +344,11 @@ function staleOnArrival(update: ProUpdate, options: SendPricedOptions): boolean 
  * Returns the signature and the update that went through.
  */
 export async function sendPriced(
-  build: (update: ProUpdate) => TransactionInstruction[] | Promise<TransactionInstruction[]>,
+  build: (update: ProUpdate, precedingIxs: number) => TransactionInstruction[] | Promise<TransactionInstruction[]>,
   options: SendPricedOptions,
 ): Promise<{ signature: string; update: ProUpdate }> {
   const retries = options.retries ?? 1;
+  const before = options.before ?? pricedBefore();
   const fetchOptions = { notBeforeUs: options.notBeforeUs, fetch: options.fetch };
   for (let attempt = 0; ; attempt++) {
     options.onStatus?.("pricing");
@@ -344,7 +358,7 @@ export async function sendPriced(
       update = await fetchPriceUpdate(fetchOptions);
     }
     try {
-      const { signature } = await sendTx(await build(update), options);
+      const { signature } = await sendTx(await build(update, before.length), { ...options, before });
       return { signature, update };
     } catch (error) {
       const failure = toUserFacing(error);
