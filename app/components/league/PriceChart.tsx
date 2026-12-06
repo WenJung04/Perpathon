@@ -4,7 +4,9 @@ import { MARKETS, type LeagueView, type Market, type SlotView } from "@perpathon
 import type { IChartApi, IPriceLine, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { useEffect, useId, useRef, useState } from "react";
 import { CANDLE_SECS, useCandles, type Candle, type CandleResolution } from "@/lib/hooks/useCandles";
+import { DayStatsLine } from "@/components/market/DayStatsLine";
 import { formatPrice } from "@/lib/league";
+import { dayStats } from "@/lib/marketStats";
 import { liquidationPrice, type Marks } from "@/lib/race";
 
 type Lib = typeof import("lightweight-charts");
@@ -50,6 +52,8 @@ export function PriceChart({
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
   const { data, error } = useCandles(market, resolution);
+  // The 24h numbers always come from the 15-minute series, whatever candle size the chart shows.
+  const day = useCandles(market, "15").data;
 
   const box = useRef<HTMLDivElement>(null);
   const lib = useRef<Lib | null>(null);
@@ -143,14 +147,18 @@ export function PriceChart({
   }, [ready, entry, liquidationCents]);
 
   const price = prices?.[market];
-  const tab = (on: boolean) => `min-h-9 rounded-lg px-3 text-[13px] font-bold ${on ? "bg-ink text-white" : "border-[1.5px] border-[#D5DBEA] bg-panel text-ink hover:bg-ground"}`;
+  const stats = day ? dayStats(day, price, Math.floor(Date.now() / 1000)) : null;
+  const tab =(on: boolean) => `min-h-9 rounded-lg px-3 text-[13px] font-bold ${on ? "bg-ink text-white" : "border-[1.5px] border-[#D5DBEA] bg-panel text-ink hover:bg-ground"}`;
   return (
     <section aria-labelledby={headingId} className="area-chart flex flex-col rounded-2xl bg-panel p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 id={headingId} className="m-0 flex items-baseline gap-3 font-display text-[30px] font-bold">
-          {market}/USD
-          <span className="num text-[22px] font-semibold text-body">{price !== undefined ? formatPrice(price) : "–"}</span>
-        </h2>
+        <div className="flex flex-col gap-0.5">
+          <h2 id={headingId} className="m-0 flex items-baseline gap-3 font-display text-[30px] font-bold">
+            {market}/USD
+            <span className="num text-[22px] font-semibold text-body">{price !== undefined ? formatPrice(price) : "–"}</span>
+          </h2>
+          <DayStatsLine stats={stats} />
+        </div>
         <div className="flex flex-wrap gap-1.5">
           <div role="group" aria-label="Chart market" className="flex gap-1.5">
             {MARKETS.map((m) => (

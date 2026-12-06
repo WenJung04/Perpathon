@@ -544,6 +544,12 @@ describe("league page: REGISTRATION", () => {
     expect(screen.queryByRole("table", { name: "Leaderboard" })).not.toBeInTheDocument();
   });
 
+  it("shows the price chart, so prices can be watched before the start", () => {
+    const { container } = render(<LeaguePage />);
+    expect(screen.getByRole("img", { name: "SOL price chart" })).toBeInTheDocument();
+    expect(container.querySelector("main")).toHaveClass("with-chart");
+  });
+
   it("offers the join button to a wallet that can afford it", () => {
     h.wallet = { publicKey: Keypair.generate().publicKey, signTransaction: vi.fn() };
     render(<LeaguePage />);
@@ -668,6 +674,20 @@ describe("league page: FINISHED and CANCELLED", () => {
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Trade" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Run checkpoint|Start the race|Liquidate/ })).not.toBeInTheDocument();
+  });
+
+  it("has no price chart once the race is finished or cancelled", () => {
+    defView(finished());
+    asWallet(null);
+    const view = render(<LeaguePage />);
+    expect(screen.queryByRole("img", { name: /price chart/ })).not.toBeInTheDocument();
+    expect(view.container.querySelector("main")).not.toHaveClass("with-chart");
+    view.unmount();
+
+    defView(registration(1, { status: "CANCELLED" }));
+    const cancelled = render(<LeaguePage />);
+    expect(screen.queryByRole("img", { name: /price chart/ })).not.toBeInTheDocument();
+    expect(cancelled.container.querySelector("main")).not.toHaveClass("with-chart");
   });
 
   it("works without prices: a finished race does not depend on the marks", () => {

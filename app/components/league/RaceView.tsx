@@ -57,6 +57,8 @@ export function RaceView({
   const me = wallet.publicKey ? (league.players.find((p) => p.owner.equals(wallet.publicKey!)) ?? null) : null;
 
   const live = league.status === "LIVE";
+  // The chart is there to watch prices before the start as well; the ticket and the runner's own race are live only.
+  const showChart = live || league.status === "REGISTRATION";
   // The market on the chart and on the ticket is one choice.
   const [market, setMarket] = useState<Market>("SOL");
   const waiting = live && marks === null;
@@ -70,7 +72,7 @@ export function RaceView({
   const Finish = slots.finish;
 
   return (
-    <main className={`race-layout${live ? " with-chart" : ""} mx-auto w-full max-w-[1360px] px-4 pb-14 pt-6 sm:px-8 sm:pt-7`}>
+    <main className={`race-layout${showChart ? " with-chart" : ""} mx-auto w-full max-w-[1360px] px-4 pb-14 pt-6 sm:px-8 sm:pt-7`}>
       <section aria-label="Race status" className="area-header flex flex-wrap items-end justify-between gap-x-12 gap-y-5">
         <RaceHeader league={league} myIndex={me?.index ?? null} nowSecs={nowSecs} />
         {(league.status === "REGISTRATION" || live) && <RaceClock league={league} nowSecs={nowSecs} cutCount={cutCount} />}
@@ -85,7 +87,7 @@ export function RaceView({
       {live && me?.status === "ALIVE" && myRow && marks && (
         <YourRace address={address} slot={me} row={myRow} rankedCount={rankedCount} marks={marks} clock={clock} onChanged={onChanged} />
       )}
-      {live && <PriceChart market={market} onMarketChange={setMarket} prices={prices} slot={me} marks={marks} league={league} />}
+      {showChart && <PriceChart market={market} onMarketChange={setMarket} prices={prices} slot={me} marks={marks} league={league} />}
       {live && (
         <TradeTicket
           address={address}
