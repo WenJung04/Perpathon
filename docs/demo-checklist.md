@@ -17,7 +17,7 @@ Facts that shape the plan: a Sprint is 4 checkpoints, 10 minutes apart (race tim
 
 | # | Do | Look for |
 | --- | --- | --- |
-| 1 | Open `/` without a wallet. | Navy header, yellow "Devnet, play money" pill, "Outlast the market.", the Races table or "No races yet". No red errors in the console, no 429 in the Network tab. `/stats` loads from the header link (zeros are fine). |
+| 1 | Open `/` without a wallet. | Navy header with the market strip under it (SOL, BTC and ETH with live price and 24h change, all three visible at 375 px), yellow "Devnet, play money" pill, "Outlast the market.", three market cards with sparklines, the Races table or "No races yet". A race in registration shows the price chart beside the join panel. No red errors in the console, no 429 in the Network tab. `/stats` loads from the header link (zeros are fine). |
 | 2 | Connect Phantom, then Solflare (second browser). | Wallet button shows the short address; reload keeps the connection. The modal lists both wallets. |
 | 3 | "Get test USDC" (header or the navy strip) with each wallet. | Balance shows 1,000 mUSDC within a few seconds. A second request inside an hour answers with the faucet's own words (not a crash). |
 | 4 | Phantom (keeper wallet): "Create a race", Sprint, start in 6 minutes. Approve once. | The race appears in the table within about 5 s and opens at `/league/<pk>`. The page title and the lobby row both say "Sprint NNNN". |
