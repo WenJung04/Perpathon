@@ -87,6 +87,8 @@ export function RaceView({
       {live && me?.status === "ALIVE" && myRow && marks && (
         <YourRace address={address} slot={me} row={myRow} rankedCount={rankedCount} marks={marks} clock={clock} onChanged={onChanged} />
       )}
+      {/* Before the chart in the page: on a phone the columns stack in this order, and Join is the action that matters. The desktop grid places both by area. */}
+      {league.status === "REGISTRATION" && <JoinPanel address={address} league={league} nowSecs={nowSecs} funds={funds} onJoined={onChanged} />}
       {showChart && <PriceChart market={market} onMarketChange={setMarket} prices={prices} slot={me} marks={marks} league={league} />}
       {live && (
         <TradeTicket
@@ -101,7 +103,6 @@ export function RaceView({
           onMarketChange={setMarket}
         />
       )}
-      {league.status === "REGISTRATION" && <JoinPanel address={address} league={league} nowSecs={nowSecs} funds={funds} onJoined={onChanged} />}
       {league.status === "FINISHED" && Finish && (
         <div className="area-primary">
           <Finish {...context} />

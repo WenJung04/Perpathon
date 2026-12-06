@@ -557,6 +557,13 @@ describe("league page: REGISTRATION", () => {
     expect(container.querySelector("main")).toHaveClass("with-chart");
   });
 
+  it("puts the join panel before the chart in the page, so a phone sees Join first", () => {
+    const { container } = render(<LeaguePage />);
+    const join = container.querySelector(".area-primary")!;
+    const chart = container.querySelector(".area-chart")!;
+    expect(join.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("offers the join button to a wallet that can afford it", () => {
     h.wallet = { publicKey: Keypair.generate().publicKey, signTransaction: vi.fn() };
     render(<LeaguePage />);

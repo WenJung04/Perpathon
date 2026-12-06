@@ -288,6 +288,27 @@ describe("usePrices", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("shows every component the same update, whatever interval each polls at", async () => {
+    const fast = renderHook(() => usePrices()); // the race page: every 2 s
+    const slow = renderHook(() => usePrices(5_000)); // the header strip
+    await flush();
+    expect(fast.result.current.prices?.SOL).toBe(100);
+    expect(slow.result.current.prices?.SOL).toBe(100);
+    fetchMock.mockResolvedValue(jsonResponse(update(101)));
+    await advance(2_000); // only the fast poll is due
+    expect(fast.result.current.prices?.SOL).toBe(101);
+    expect(slow.result.current.prices?.SOL).toBe(101);
+    expect(slow.result.current.marks).toEqual(fast.result.current.marks);
+  });
+
+  it("never lets an older reply replace a newer one", async () => {
+    const { result } = renderHook(() => usePrices());
+    await flush();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...update(90), timestampUs: String(LOCAL_NOW_MS * 1000 - 5_000_000) }));
+    await advance(2_000);
+    expect(result.current.prices?.SOL).toBe(100);
+  });
+
   it("keeps the last prices when a poll fails and does not share the failure", async () => {
     const { result } = renderHook(() => usePrices());
     await flush();
