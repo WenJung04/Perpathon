@@ -1,0 +1,193 @@
+"use client";
+
+import { MARKETS, type LeagueView, type Market, type SlotView } from "@perpathon/client";
+import type { IChartApi, IPriceLine, ISeriesApi, UTCTimestamp } from "lightweight-charts";
+import { useEffect, useId, useRef, useState } from "react";
+import { CANDLE_SECS, useCandles, type Candle, type CandleResolution } from "@/lib/hooks/useCandles";
+import { formatPrice } from "@/lib/league";
+import { liquidationPrice, type Marks } from "@/lib/race";
+
+type Lib = typeof import("lightweight-charts");
+
+const RESOLUTIONS: { value: CandleResolution; label: string }[] = [
+  { value: "1", label: "1m" },
+  { value: "5", label: "5m" },
+  { value: "15", label: "15m" },
+];
+
+const UP = "#0e7a45";
+const DOWN = "#c2261b";
+
+/** The candle the live price belongs to: the last one while its time is still running, else a new one opening at the last close. */
+export function withLivePrice(last: Candle, price: number, nowSecs: number, candleSecs: number): Candle {
+  const bucket = nowSecs - (nowSecs % candleSecs);
+  if (bucket > last.time) return { time: bucket, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price };
+  return { ...last, high: Math.max(last.high, price), low: Math.min(last.low, price), close: price };
+}
+
+/**
+ * A live candlestick chart of the market's Pyth Pro price (the price trades fill at): history from /api/history, the last
+ * candle moved by the live price, and, when the runner holds a position in this market, lines at its entry and its liquidation
+ * price. TradingView's open-source lightweight-charts draws it; the library loads only when this panel does.
+ */
+export function PriceChart({
+  market,
+  onMarketChange,
+  prices,
+  slot,
+  marks,
+  league,
+}: {
+  market: Market;
+  onMarketChange: (market: Market) => void;
+  prices: Record<Market, number> | null;
+  slot: SlotView | null;
+  marks: Marks | null;
+  league: Pick<LeagueView, "maintBps">;
+}) {
+  const headingId = useId();
+  const [resolution, setResolution] = useState<CandleResolution>("1");
+  const [ready, setReady] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const { data, error } = useCandles(market, resolution);
+
+  const box = useRef<HTMLDivElement>(null);
+  const lib = useRef<Lib | null>(null);
+  const chart = useRef<IChartApi | null>(null);
+  const series = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const last = useRef<Candle | null>(null);
+  const lines = useRef<IPriceLine[]>([]);
+  const fitted = useRef<string | null>(null);
+
+  // The chart itself: made once, in the browser, when the library has loaded.
+  useEffect(() => {
+    let disposed = false;
+    let made: IChartApi | null = null;
+    import("lightweight-charts")
+      .then((mod) => {
+        if (disposed || !box.current) return;
+        made = mod.createChart(box.current, {
+          autoSize: true,
+          layout: { background: { type: mod.ColorType.Solid, color: "#FFFFFF" }, textColor: "#44506B", fontSize: 12 },
+          grid: { vertLines: { color: "#EEF1F8" }, horzLines: { color: "#EEF1F8" } },
+          rightPriceScale: { borderVisible: false },
+          timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
+        });
+        series.current = made.addSeries(mod.CandlestickSeries, {
+          upColor: UP,
+          downColor: DOWN,
+          wickUpColor: UP,
+          wickDownColor: DOWN,
+          borderVisible: false,
+        });
+        lib.current = mod;
+        chart.current = made;
+        setReady(true);
+      })
+      .catch(() => setBroken(true));
+    return () => {
+      disposed = true;
+      made?.remove();
+      chart.current = null;
+      series.current = null;
+      lib.current = null;
+    };
+  }, []);
+
+  // The history: all of it when it arrives, and the view fitted once for each market and size.
+  useEffect(() => {
+    if (!ready || !series.current || !data || data.length === 0) return;
+    series.current.setData(data.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
+    last.current = data[data.length - 1]!;
+    const live = prices?.[market];
+    if (live !== undefined) {
+      last.current = withLivePrice(last.current, live, Math.floor(Date.now() / 1000), CANDLE_SECS[resolution]);
+      series.current.update({ ...last.current, time: last.current.time as UTCTimestamp });
+    }
+    const key = `${market}:${resolution}`;
+    if (fitted.current !== key) {
+      chart.current?.timeScale().fitContent();
+      fitted.current = key;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the live price has its own effect below
+  }, [ready, data, market, resolution]);
+
+  // The live price moves the last candle.
+  const live = prices?.[market];
+  useEffect(() => {
+    if (!ready || !series.current || !last.current || live === undefined) return;
+    last.current = withLivePrice(last.current, live, Math.floor(Date.now() / 1000), CANDLE_SECS[resolution]);
+    series.current.update({ ...last.current, time: last.current.time as UTCTimestamp });
+  }, [ready, live, resolution]);
+
+  // Lines for the runner's own position in this market.
+  const position = slot?.positions[market];
+  const entry = position && position.size !== 0n ? Number(position.entry) / 1e6 : null;
+  const liquidation = slot && marks && entry !== null ? liquidationPrice(slot, market, marks, league.maintBps) : null;
+  const liquidationCents = liquidation === null ? null : Math.round(liquidation * 100);
+  useEffect(() => {
+    const s = series.current;
+    const mod = lib.current;
+    if (!ready || !s || !mod) return;
+    const made: IPriceLine[] = [];
+    if (entry !== null) {
+      made.push(s.createPriceLine({ price: entry, color: "#0C1633", lineWidth: 1, lineStyle: mod.LineStyle.Dashed, axisLabelVisible: true, title: "Entry" }));
+    }
+    if (liquidationCents !== null) {
+      made.push(s.createPriceLine({ price: liquidationCents / 100, color: DOWN, lineWidth: 1, lineStyle: mod.LineStyle.Dashed, axisLabelVisible: true, title: "Liquidation" }));
+    }
+    lines.current = made;
+    return () => {
+      for (const line of made) s.removePriceLine(line);
+    };
+  }, [ready, entry, liquidationCents]);
+
+  const price = prices?.[market];
+  const tab = (on: boolean) => `min-h-9 rounded-lg px-3 text-[13px] font-bold ${on ? "bg-ink text-white" : "border-[1.5px] border-[#D5DBEA] bg-panel text-ink hover:bg-ground"}`;
+  return (
+    <section aria-labelledby={headingId} className="area-chart flex flex-col rounded-2xl bg-panel p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 id={headingId} className="m-0 flex items-baseline gap-3 font-display text-[30px] font-bold">
+          {market}/USD
+          <span className="num text-[22px] font-semibold text-body">{price !== undefined ? formatPrice(price) : "–"}</span>
+        </h2>
+        <div className="flex flex-wrap gap-1.5">
+          <div role="group" aria-label="Chart market" className="flex gap-1.5">
+            {MARKETS.map((m) => (
+              <button key={m} type="button" aria-pressed={market === m} className={tab(market === m)} onClick={() => onMarketChange(m)}>
+                {m}
+              </button>
+            ))}
+          </div>
+          <div role="group" aria-label="Candle size" className="flex gap-1.5">
+            {RESOLUTIONS.map((r) => (
+              <button key={r.value} type="button" aria-pressed={resolution === r.value} className={tab(resolution === r.value)} onClick={() => setResolution(r.value)}>
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="relative min-h-[300px] flex-1">
+        <div ref={box} role="img" aria-label={`${market} price chart`} className="absolute inset-0" />
+        {(broken || (error && !data)) && (
+          <p className="absolute inset-0 m-0 flex items-center justify-center text-body">
+            {broken ? "The chart could not load" : "The chart is unavailable, trying again"}
+          </p>
+        )}
+        {!broken && !error && !data && (
+          <p className="absolute inset-0 m-0 flex items-center justify-center text-body">
+            Loading chart
+          </p>
+        )}
+      </div>
+      <p className="mb-0 mt-2 text-xs text-muted">
+        Pyth Pro price, the one your trades fill at. Charts by{" "}
+        <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer" className="underline">
+          TradingView
+        </a>
+        .
+      </p>
+    </section>
+  );
+}

@@ -19,6 +19,9 @@ const buy = "min-h-11 flex-1 rounded-md px-2 py-1.5 text-[13px] font-semibold di
 const buyYes = `${buy} border-[1.5px] border-course bg-panel text-course hover:bg-[#EEF2FF]`;
 const buyNo = `${buy} border-[1.5px] border-rule bg-panel text-ink hover:bg-ground`;
 
+/** The most survival markets a race has (the program's `MAX_FEATURED`): the first runners to join get them. */
+const MAX_MARKETS = 8;
+
 /**
  * "Bet on who survives": one pm-AMM market per featured runner (the runners that have a market on the league), with the
  * YES price read from the pool and, while the market is open, "Buy yes" / "Buy no". Once the race is over each market shows
@@ -162,6 +165,9 @@ export function SurvivalMarkets({ address, league, nowSecs, funds, me, onChanged
         </p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-3 p-0">{entries.map(row)}</ul>
+      )}
+      {entries !== null && entries.length > 0 && league.playerCount > MAX_MARKETS && (
+        <p className="mb-0 mt-3 text-[13px] text-muted">Only the first {MAX_MARKETS} runners to join have a market.</p>
       )}
       {notice && (
         <p role="status" className="mb-0 mt-3 font-semibold text-long">

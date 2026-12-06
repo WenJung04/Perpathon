@@ -346,6 +346,21 @@
   .area-markets {
     grid-area: markets;
   }
+  /* A live race: the chart takes the top of the left column, as tall as the ticket beside it, and the leaderboard goes under it. */
+  .area-chart {
+    grid-area: chart;
+    align-self: stretch;
+  }
+  .race-layout.with-chart {
+    grid-template-areas:
+      "header header"
+      "crank crank"
+      "course course"
+      "chart primary"
+      "board yours"
+      "board markets"
+      "footer footer";
+  }
   .area-footer {
     grid-area: footer;
   }

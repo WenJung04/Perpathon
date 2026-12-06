@@ -3,7 +3,7 @@
 import type { LeagueView, Market } from "@perpathon/client";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { PublicKey } from "@solana/web3.js";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { ChainClock } from "@/lib/hooks/useChainClock";
 import type { Funds } from "@/lib/hooks/useFunds";
 import { rankSlots, type Marks } from "@/lib/race";
@@ -12,6 +12,7 @@ import { CourseLine } from "./CourseLine";
 import { CrankBar } from "./CrankBar";
 import { JoinPanel } from "./JoinPanel";
 import { Leaderboard } from "./Leaderboard";
+import { PriceChart } from "./PriceChart";
 import { RaceClock } from "./RaceClock";
 import { RaceHeader } from "./RaceHeader";
 import { RACE_SLOTS, type RaceContext, type RaceSlots } from "./slots";
@@ -56,6 +57,8 @@ export function RaceView({
   const me = wallet.publicKey ? (league.players.find((p) => p.owner.equals(wallet.publicKey!)) ?? null) : null;
 
   const live = league.status === "LIVE";
+  // The market on the chart and on the ticket is one choice.
+  const [market, setMarket] = useState<Market>("SOL");
   const waiting = live && marks === null;
   const rows = useMemo(() => (waiting ? [] : rankSlots(league, marks ?? NO_MARKS)), [waiting, league, marks]);
   const myRow = me ? (rows.find((r) => r.slot === me.index) ?? null) : null;
@@ -67,7 +70,7 @@ export function RaceView({
   const Finish = slots.finish;
 
   return (
-    <main className="race-layout mx-auto w-full max-w-[1360px] px-4 pb-14 pt-6 sm:px-8 sm:pt-7">
+    <main className={`race-layout${live ? " with-chart" : ""} mx-auto w-full max-w-[1360px] px-4 pb-14 pt-6 sm:px-8 sm:pt-7`}>
       <section aria-label="Race status" className="area-header flex flex-wrap items-end justify-between gap-x-12 gap-y-5">
         <RaceHeader league={league} myIndex={me?.index ?? null} nowSecs={nowSecs} />
         {(league.status === "REGISTRATION" || live) && <RaceClock league={league} nowSecs={nowSecs} cutCount={cutCount} />}
@@ -82,7 +85,20 @@ export function RaceView({
       {live && me?.status === "ALIVE" && myRow && marks && (
         <YourRace address={address} slot={me} row={myRow} rankedCount={rankedCount} marks={marks} clock={clock} onChanged={onChanged} />
       )}
-      {live && <TradeTicket address={address} league={league} slot={me} marks={marks} prices={prices} clock={clock} onTraded={onChanged} />}
+      {live && <PriceChart market={market} onMarketChange={setMarket} prices={prices} slot={me} marks={marks} league={league} />}
+      {live && (
+        <TradeTicket
+          address={address}
+          league={league}
+          slot={me}
+          marks={marks}
+          prices={prices}
+          clock={clock}
+          onTraded={onChanged}
+          market={market}
+          onMarketChange={setMarket}
+        />
+      )}
       {league.status === "REGISTRATION" && <JoinPanel address={address} league={league} nowSecs={nowSecs} funds={funds} onJoined={onChanged} />}
       {league.status === "FINISHED" && Finish && (
         <div className="area-primary">
