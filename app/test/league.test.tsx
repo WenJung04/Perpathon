@@ -45,6 +45,13 @@ vi.mock("@/lib/hooks/useChainClock", () => ({
   useChainClock: () => ({ synced: h.synced, offsetMs: 0, nowMs: () => h.now * 1000, nowSecs: () => h.now }),
 }));
 vi.mock("@/components/league/slots", () => ({ RACE_SLOTS: {} })); // 6b fills the real slots; these tests drive them through props
+// jsdom has no canvas: the real chart library draws on animation frames, after a test has ended, and throws ("Value is null"),
+// which makes vitest exit 1 with every test green. What these tests need is that a chart is mounted, not what it draws.
+vi.mock("lightweight-charts", () => {
+  const series = { setData: vi.fn(), update: vi.fn(), createPriceLine: vi.fn(() => ({})), removePriceLine: vi.fn() };
+  const chart = { addSeries: vi.fn(() => series), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() };
+  return { createChart: vi.fn(() => chart), ColorType: { Solid: "solid" }, CandlestickSeries: {}, LineStyle: { Dashed: 2 } };
+});
 vi.mock("@/lib/hooks/useLeague", () => ({
   useLeague: () => ({ league: h.league, marks: h.marks, now: h.now, notFound: h.notFound, loading: h.loading, error: h.error, refresh: h.refresh }),
 }));
