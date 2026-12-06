@@ -28,7 +28,7 @@ const buyNo = `${buy} border-[1.5px] border-rule bg-panel text-ink hover:bg-grou
 export function SurvivalMarkets({ address, league, nowSecs, funds, me, onChanged }: MarketsSlotProps) {
   const headingId = useId();
   const { setVisible } = useWalletModal();
-  const { entries, refresh } = useMarkets(league);
+  const { entries, error, refresh } = useMarkets(league);
   const [bet, setBet] = useState<{ slot: number; side: Winner } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const settle = useSend(() => {
@@ -147,7 +147,13 @@ export function SurvivalMarkets({ address, league, nowSecs, funds, me, onChanged
       </h2>
       <p className="mb-3.5 mt-1 text-[13px] text-muted">Each market settles from the race result on-chain. Nobody can override it.</p>
       {entries === null ? (
-        <p className="m-0 text-body">Loading markets</p>
+        error ? (
+          <p role="alert" className="m-0 text-body">
+            Could not load the markets, trying again.
+          </p>
+        ) : (
+          <p className="m-0 text-body">Loading markets</p>
+        )
       ) : entries.length === 0 ? (
         <p className="m-0 text-body">
           {finished

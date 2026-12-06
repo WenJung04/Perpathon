@@ -12,7 +12,7 @@
 // display and for the slippage floor; the program's own fixed-point result may differ by a token or so (tested against a
 // result the program gave in LiteSVM: 25,495,321 YES for 10 mUSDC, estimate within 2).
 import { BorshAccountsCoder, convertIdlToCamelCase, type BN, type Idl } from "@anchor-lang/core";
-import { PM_AMM_IDL, PM_AMM_PROGRAM_ID, ataOf, marketAuthorityPda } from "@perpathon/client";
+import { PM_AMM_IDL, PM_AMM_PROGRAM_ID, ataOf, marketAuthorityPda, readU64LE } from "@perpathon/client";
 import { PublicKey, type Connection } from "@solana/web3.js";
 
 /** pm-AMM takes 2% of the USDC leg of every swap (`SWAP_FEE_BPS`), half to its DAO and half to the market creator. */
@@ -260,7 +260,7 @@ export function marketMints(market: PublicKey): { yesMint: PublicKey; noMint: Pu
 /** The u64 balance of a packed SPL token account (offset 64), 0 when the account does not exist (or is too short). */
 function tokenAmount(data: Uint8Array | undefined): bigint {
   if (!data || data.length < 72) return 0n;
-  return Buffer.from(data.buffer, data.byteOffset, data.byteLength).readBigUInt64LE(64);
+  return readU64LE(data, 64);
 }
 
 /**

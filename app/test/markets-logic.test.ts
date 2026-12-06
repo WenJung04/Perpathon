@@ -192,6 +192,29 @@ describe("reading the markets of a league in one call", () => {
     ]);
   });
 
+  it("reads a held balance without Buffer's BigInt methods (the browser's Buffer polyfill has none)", async () => {
+    const a = poolFixture({ marketId: 41n });
+    const owner = Keypair.generate().publicKey;
+    const accounts = new Map([
+      [a.market.toBase58(), await marketAccountData(a)],
+      [ataOf(owner, a.yesMint).toBase58(), tokenAccountData(127_722_194n)],
+    ]);
+    const getMultipleAccountsInfo = async (keys: unknown[]) =>
+      (keys as { toBase58(): string }[]).map((key) => {
+        const data = accounts.get(key.toBase58());
+        return data ? { data, lamports: 1, owner: PM_AMM_PROGRAM_ID, executable: false } : null;
+      });
+    const proto = Buffer.prototype as unknown as Record<string, unknown>;
+    const saved = Object.getOwnPropertyDescriptor(proto, "readBigUInt64LE")!;
+    Object.defineProperty(proto, "readBigUInt64LE", { value: undefined, configurable: true });
+    try {
+      const entries = await readMarkets({ getMultipleAccountsInfo } as never, [{ slot: 0, market: a.market }], owner);
+      expect(entries.map((e) => [e.yes, e.no])).toEqual([[127_722_194n, 0n]]);
+    } finally {
+      Object.defineProperty(proto, "readBigUInt64LE", saved);
+    }
+  });
+
   it("reads only the markets when no wallet is connected, and survives a missing account", async () => {
     const a = poolFixture({ marketId: 21n });
     const missing = poolFixture({ marketId: 22n });

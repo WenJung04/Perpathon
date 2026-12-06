@@ -149,11 +149,19 @@ export async function fetchAllLeagues(program: Reader): Promise<{ address: Publi
 // ---------------------------------------------------------------------------
 // Tokens
 
+/**
+ * A little-endian u64 at `offset`. A DataView, not `Buffer.readBigUInt64LE`: the Buffer the browser bundle gets (Next's
+ * polyfill) has no BigInt methods, so the Node-only call threw the moment a wallet held a token account.
+ */
+export function readU64LE(data: Uint8Array, offset: number): bigint {
+  return new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(offset, true);
+}
+
 /** Balance of a token account in base units; 0 if it does not exist. */
 export async function tokenBalance(connection: Pick<Connection, "getAccountInfo">, tokenAccount: PublicKey): Promise<bigint> {
   const info = await connection.getAccountInfo(tokenAccount, "confirmed");
   if (!info || info.data.length < 72) return 0n;
-  return Buffer.from(info.data).readBigUInt64LE(64);
+  return readU64LE(info.data, 64);
 }
 
 /** mUSDC of `owner`, in base units (6 decimals). */
