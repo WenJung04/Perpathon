@@ -113,7 +113,7 @@ export function CreateRaceDialog({ onClose }: { onClose: () => void }) {
                   onChange={() => setPreset(p.id)}
                   className="peer sr-only"
                 />
-                <span className="block rounded-xl border-2 border-rule bg-panel p-3.5 peer-checked:border-course peer-checked:bg-[#EEF2FF] peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-offset-2 peer-focus-visible:outline-finish">
+                <span className="block rounded-xl border border-rule bg-panel p-3.5 peer-checked:border-course peer-checked:bg-course/10 peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-offset-2 peer-focus-visible:outline-finish">
                   <span className="block font-display text-2xl font-bold leading-none">{p.label}</span>
                   <span className="mt-1 block text-sm text-body">{p.blurb}</span>
                 </span>
@@ -141,7 +141,7 @@ export function CreateRaceDialog({ onClose }: { onClose: () => void }) {
               setTouched(true);
             }}
             onBlur={() => setTouched(true)}
-            className={`num min-h-11 w-full rounded-lg border-2 bg-panel px-3 text-base text-ink ${startError ? "border-short" : "border-rule"}`}
+            className={`num min-h-11 w-full rounded-lg border bg-panel px-3 text-base text-ink ${startError ? "border-short" : "border-rule"}`}
           />
           {startError ? (
             <p id={ids.error} role="alert" className="mb-0 mt-1.5 text-sm font-semibold text-short">
@@ -194,7 +194,7 @@ export function CreateRaceDialog({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={onClose}
             disabled={busy !== null}
-            className="inline-flex min-h-11 items-center justify-center rounded-[10px] border-2 border-rule bg-panel px-5 font-semibold text-ink hover:bg-ground disabled:opacity-60"
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-rule bg-panel px-5 font-semibold text-ink hover:bg-raised disabled:opacity-60"
           >
             Cancel
           </button>
@@ -203,7 +203,7 @@ export function CreateRaceDialog({ onClose }: { onClose: () => void }) {
             onClick={connected ? undefined : () => setVisible(true)}
             disabled={busy !== null || (connected && short)}
             aria-busy={busy !== null}
-            className="inline-flex min-h-11 items-center justify-center rounded-[10px] bg-course px-6 py-2.5 font-bold text-white hover:bg-[#1a43d9] disabled:opacity-60"
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-course px-6 py-2.5 font-bold text-onaccent hover:bg-finish disabled:opacity-60"
           >
             {label}
           </button>

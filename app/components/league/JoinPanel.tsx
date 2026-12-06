@@ -15,9 +15,9 @@ import { sendTx, toUserFacing } from "@/lib/tx";
 import { BUSY_LABEL, type Busy } from "./busy";
 
 export const panelButton =
-  "inline-flex min-h-12 w-full items-center justify-center rounded-[10px] px-4 py-3.5 text-base font-bold no-underline disabled:opacity-60";
-const primary = `${panelButton} bg-course text-white hover:bg-[#1a43d9] hover:text-white`;
-const dark = `${panelButton} bg-ink text-white hover:bg-[#1a2750] hover:text-white`;
+  "inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold no-underline disabled:opacity-60";
+const primary = `${panelButton} bg-course text-onaccent hover:bg-finish hover:text-onaccent`;
+const dark = `${panelButton} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink`;
 
 /**
  * The registration card: "Join for 10 mUSDC" (an unpriced `join_league`) for a wallet that can pay, or the step the
@@ -143,7 +143,7 @@ export function JoinPanel({
   }
 
   return (
-    <section aria-labelledby={headingId} className="area-primary rounded-2xl border-[3px] border-ink bg-panel p-5">
+    <section aria-labelledby={headingId} className="area-primary rounded-2xl border border-line bg-panel p-5">
       <h2 id={headingId} className="m-0 mb-3.5 font-display text-[30px] font-bold">
         Join this race
       </h2>

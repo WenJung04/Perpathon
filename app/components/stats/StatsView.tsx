@@ -24,7 +24,7 @@ function Tile({ label, value, note }: { label: string; value: string; note: Reac
     <div className="min-w-0 rounded-[14px] bg-panel px-5 py-[18px]">
       <dt className="text-[13px] text-muted">{label}</dt>
       <dd className="m-0">
-        <span className="num block font-display text-[56px] font-extrabold leading-none">{value}</span>
+        <span className="num block truncate font-mono text-[28px] font-semibold leading-none sm:text-[32px]">{value}</span>
         <span className="mt-2 block text-sm text-body">{note}</span>
       </dd>
     </div>
@@ -86,7 +86,7 @@ function RaceRows({ races }: { races: StatsRace[] }) {
       </div>
       <div role="rowgroup">
         {races.map((race) => (
-          <div key={race.address} role="row" className={`${RACE_ROW} border-b border-[#EEF1F7] py-3`}>
+          <div key={race.address} role="row" className={`${RACE_ROW} border-b border-line py-3`}>
             <span role="cell">
               <Link href={`/league/${race.address}`} className="inline-flex min-h-11 items-center text-[17px] font-bold text-ink no-underline hover:text-course hover:underline">
                 {race.name}
@@ -150,7 +150,7 @@ function SettledRows({ settled }: { settled: SettledMarket[] }) {
       </div>
       <div role="rowgroup">
         {settled.map((m) => (
-          <div key={m.market} role="row" className={`${SETTLED_ROW} border-b border-[#EEF1F7] py-3`}>
+          <div key={m.market} role="row" className={`${SETTLED_ROW} border-b border-line py-3`}>
             <span role="cell">
               <Link href={`/league/${m.league}`} className="inline-flex min-h-11 items-center font-bold text-ink no-underline hover:text-course hover:underline">
                 {m.leagueName}

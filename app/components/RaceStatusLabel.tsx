@@ -3,7 +3,7 @@ import type { RaceStage } from "@/lib/races";
 const DOT: Record<RaceStage, string> = {
   live: "bg-long",
   starting: "bg-finish",
-  finished: "bg-[#9AA3BD]",
+  finished: "bg-muted",
   cancelled: "bg-rule",
 };
 

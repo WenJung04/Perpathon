@@ -1,24 +1,28 @@
 import type { Metadata, Viewport } from "next";
-import { Big_Shoulders, Public_Sans } from "next/font/google";
+import { Cormorant_Garamond, Inter, JetBrains_Mono } from "next/font/google";
 import { Providers } from "@/components/Providers";
 import { SiteHeader } from "@/components/SiteHeader";
 import "./globals.css";
 
-// Google Fonts folded "Big Shoulders Display" into the variable "Big Shoulders" (optical size axis);
-// the display cut is opsz 72, which `.font-display` pins (see globals.css).
-const display = Big_Shoulders({
+// Cormorant Garamond for headings, Inter for text, JetBrains Mono for numbers and prices (the `num` utility).
+const display = Cormorant_Garamond({
   subsets: ["latin"],
-  weight: "variable",
-  axes: ["opsz"],
-  variable: "--font-big-shoulders",
+  weight: ["500", "600", "700"],
+  style: ["normal", "italic"],
+  variable: "--font-cormorant",
   display: "swap",
-  adjustFontFallback: false, // no override metrics are published for this family
 });
 
-const sans = Public_Sans({
+const sans = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const mono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-public-sans",
+  variable: "--font-jetbrains",
   display: "swap",
 });
 
@@ -31,12 +35,12 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#0C1633",
+  themeColor: "#07090f",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable} h-full antialiased`}>
+    <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col bg-ground font-sans text-ink">
         <Providers>
           <SiteHeader />

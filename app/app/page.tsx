@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CreateRaceDialog } from "@/components/lobby/CreateRaceDialog";
+import { BuiltWith } from "@/components/lobby/BuiltWith";
 import { GetStarted } from "@/components/lobby/GetStarted";
 import { Hero } from "@/components/lobby/Hero";
 import { HowItWorks } from "@/components/lobby/HowItWorks";
@@ -48,6 +49,7 @@ export default function Home() {
       <HowItWorks />
       <RacesTable races={leagues} failed={leagues === null && !loading && error !== null} nowSecs={nowSecs} onCreate={() => setCreating(true)} />
       <GetStarted funds={funds} />
+      <BuiltWith />
       <footer className="flex flex-wrap gap-x-6 gap-y-1.5 text-[13px] text-muted">
         <span>Prices from Pyth</span>
         <span>Survival markets on PREDICT&apos;s pm-AMM</span>

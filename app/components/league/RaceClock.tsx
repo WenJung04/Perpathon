@@ -34,8 +34,8 @@ export function RaceClock({ league, nowSecs, cutCount }: { league: LeagueView; n
     <div role="timer" aria-label={spoken} className="min-w-0 sm:text-right">
       <p className="m-0 font-semibold text-body">{label}</p>
       <p
-        className={`num m-0 font-display font-extrabold leading-[0.9] text-course ${
-          countdown.length > 5 ? "text-[56px] sm:text-[88px]" : "text-[88px] sm:text-[132px]"
+        className={`num m-0 font-mono font-semibold leading-[0.9] text-course ${
+          countdown.length > 5 ? "text-[44px] sm:text-[64px]" : "text-[64px] sm:text-[96px]"
         }`}
       >
         {countdown}

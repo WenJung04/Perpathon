@@ -15,9 +15,9 @@ import type { FinishSlotProps } from "./slots";
 import { useSend } from "./useSend";
 
 const bibOf = (index: number) => String(index + 1).padStart(3, "0");
-const solid = `${panelButton} bg-course text-white hover:bg-[#1a43d9] hover:text-white`;
-const dark = `${panelButton} bg-ink text-white hover:bg-[#1a2750] hover:text-white`;
-const quiet = `${panelButton} border-[1.5px] border-rule bg-panel text-ink hover:bg-ground`;
+const solid = `${panelButton} bg-course text-onaccent hover:bg-finish hover:text-onaccent`;
+const dark = `${panelButton} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink`;
+const quiet = `${panelButton} border border-rule bg-panel text-ink hover:bg-raised`;
 
 /** Why a runner has nothing to claim. */
 function nothingText(slot: SlotView): string {
@@ -104,7 +104,7 @@ export function FinishPanel({ address, league, me, onChanged, funds }: FinishSlo
   });
 
   return (
-    <section aria-labelledby={headingId} className="rounded-2xl border-[3px] border-ink bg-panel p-5">
+    <section aria-labelledby={headingId} className="rounded-2xl border border-line bg-panel p-5">
       <h2 id={headingId} className="m-0 mb-1.5 font-display text-[30px] font-bold">
         Race finished
       </h2>
@@ -123,7 +123,7 @@ export function FinishPanel({ address, league, me, onChanged, funds }: FinishSlo
           <ol className="m-0 mb-4 flex list-none flex-col gap-2 p-0">
             {payouts.map(({ slot, amount }) => (
               <li key={slot.index} className="grid grid-cols-[48px_minmax(0,1fr)_auto] items-baseline gap-x-3 border-t border-line pt-2 first:border-t-0 first:pt-0">
-                <span className="num font-display text-[22px] font-bold">{bibOf(slot.index)}</span>
+                <span className="num font-mono text-[22px] font-bold">{bibOf(slot.index)}</span>
                 <span className="num min-w-0 truncate text-sm">
                   {shortAddress(slot.owner.toBase58())}
                   {me && me.index === slot.index ? " (you)" : ""}

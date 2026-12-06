@@ -123,7 +123,7 @@ Numbers come from the chain, not from us: `/stats` reads them from the League ac
 
 **A full-size race, run on devnet** (6 to 7 Dec 2026, Sprint 6110, with our own bot wallets, so it is not in the table above): 9 runners paid 10 mUSDC each into a 90 mUSDC pot; 3 checkpoints, 7 minutes apart; the keeper made and seeded 8 survival markets with 50 mUSDC each; 2 runners survived (final stacks 10,188.73 and 9,846.88 chips) and 7 were cut. After the last checkpoint the keeper had the program resolve all 8 markets, claimed the creator fee (4.5 mUSDC, 5% of the pot) and swept the market authority.
 
-**Tests** (as of 7 Dec 2026). Rust: 114 test functions (42 inside the program's source and 72 in its integration tests), among them LiteSVM integration tests that load the same SBPFv3 program that is deployed. Website: 692 tests (vitest). Client package: 67. Scripts and keeper: 95. Plus a devnet smoke test that runs a 3-runner league through every instruction. Run them as in [docs/DEVELOPING.md](docs/DEVELOPING.md).
+**Tests** (as of 7 Dec 2026). Rust: 114 test functions (42 inside the program's source and 72 in its integration tests), among them LiteSVM integration tests that load the same SBPFv3 program that is deployed. Website: 697 tests (vitest). Client package: 67. Scripts and keeper: 95. Plus a devnet smoke test that runs a 3-runner league through every instruction. Run them as in [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 ## Roadmap
 
@@ -134,6 +134,12 @@ Numbers come from the chain, not from us: `/stats` reads them from the League ac
 5. **Sharding** the league state so a race can hold thousands of runners.
 
 ## Built during the hackathon, and what we use
+
+<p align="center">
+  <img src="docs/img/built-with.png" alt="Built with Solana, Anchor, Pyth, PREDICT pm-AMM, Helius, Vercel, TradingView, Next.js and Rust" width="900">
+</p>
+
+The logos are the companies' own official files (sources and notes in [app/public/logos/SOURCES.md](app/public/logos/SOURCES.md)); the lobby shows the same strip, sliding. [Solana](https://solana.com), [Anchor](https://www.anchor-lang.com), [Pyth](https://pyth.network), [PREDICT pm-AMM](https://predict-pm-amm.dev), [Helius](https://www.helius.dev), [Vercel](https://vercel.com), [TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/), [Next.js](https://nextjs.org), [Rust](https://www.rust-lang.org) (Rust logo: Rust Foundation, CC-BY 4.0).
 
 Everything here was written for this hackathon, starting 3 Dec 2026. We build on:
 

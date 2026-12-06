@@ -42,7 +42,7 @@ export function GetStarted({ funds }: { funds: Pick<Funds, "refresh"> }) {
     <section
       id="get-started"
       aria-label="Get started"
-      className="flex flex-wrap items-center gap-x-6 gap-y-4 rounded-[14px] bg-ink px-5 py-[22px] text-white sm:px-6"
+      className="flex flex-wrap items-center gap-x-6 gap-y-4 rounded-[14px] border border-line bg-panel px-5 py-[22px] text-ink sm:px-6"
     >
       <p className="m-0 flex-[1_1_360px] text-[17px]">New here? Grab 1,000 test USDC and a little devnet SOL, then join any race.</p>
       <button
@@ -50,7 +50,7 @@ export function GetStarted({ funds }: { funds: Pick<Funds, "refresh"> }) {
         disabled={busy}
         aria-busy={busy}
         onClick={onClick}
-        className="inline-flex min-h-11 items-center rounded-[10px] bg-finish px-[18px] py-3 font-bold text-ink hover:bg-[#e6b400] disabled:opacity-60"
+        className="inline-flex min-h-11 items-center rounded-full bg-course px-[18px] py-3 font-bold text-onaccent hover:bg-finish disabled:opacity-60"
       >
         {busy ? "Asking the faucet" : publicKey ? "Get test USDC" : "Connect a wallet to get test USDC"}
       </button>
@@ -58,12 +58,12 @@ export function GetStarted({ funds }: { funds: Pick<Funds, "refresh"> }) {
         href={SOL_FAUCET_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center font-semibold text-white underline hover:text-mist"
+        className="inline-flex min-h-11 items-center font-semibold text-ink underline hover:text-finish"
       >
         Get devnet SOL
       </a>
       {notice && (
-        <p role={notice.kind === "ok" ? "status" : "alert"} className={`m-0 basis-full font-semibold ${notice.kind === "ok" ? "text-white" : "text-finish"}`}>
+        <p role={notice.kind === "ok" ? "status" : "alert"} className={`m-0 basis-full font-semibold ${notice.kind === "ok" ? "text-ink" : "text-finish"}`}>
           {notice.text}
         </p>
       )}

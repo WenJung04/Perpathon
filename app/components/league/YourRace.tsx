@@ -67,7 +67,7 @@ export function YourRace({
   return (
     <section aria-labelledby={headingId} className="area-yours rounded-2xl bg-panel p-5">
       <div className="mb-3 flex items-center gap-4">
-        <span aria-hidden="true" className="num rounded-lg bg-finish px-3 py-1.5 font-display text-[44px] font-extrabold leading-none">
+        <span aria-hidden="true" className="num rounded-lg bg-course px-3 py-1.5 font-mono text-[40px] font-bold leading-none text-onaccent">
           {row.bib}
         </span>
         <div>
@@ -79,7 +79,7 @@ export function YourRace({
           </p>
         </div>
       </div>
-      {row.liquidatable && <p className="mb-3 mt-0 rounded-lg bg-[#FDF3F2] px-2.5 py-2 text-[13px] font-semibold text-short">You are under the margin. Anyone can liquidate you now.</p>}
+      {row.liquidatable && <p className="mb-3 mt-0 rounded-lg bg-short/10 px-2.5 py-2 text-[13px] font-semibold text-short">You are under the margin. Anyone can liquidate you now.</p>}
       {open.length === 0 ? (
         <p className="m-0 text-body">No open positions yet.</p>
       ) : (
@@ -97,7 +97,7 @@ export function YourRace({
                   aria-label={`Close ${market} ${side}`}
                   disabled={busy !== null}
                   aria-busy={busy?.market === market}
-                  className="min-h-9 rounded-md border-[1.5px] border-[#D5DBEA] bg-panel px-2.5 font-semibold text-ink hover:bg-ground disabled:opacity-60"
+                  className="min-h-9 rounded-md border border-rule bg-panel px-2.5 font-semibold text-ink hover:bg-raised disabled:opacity-60"
                   onClick={() => close(market)}
                 >
                   {busy?.market === market ? BUSY_LABEL[busy.status] : "Close"}

@@ -71,7 +71,7 @@ describe("SiteHeader", () => {
   it("shows the devnet pill", () => {
     renderHeader();
     const pill = screen.getByText("Devnet, play money");
-    expect(pill).toHaveClass("bg-finish", "text-ink");
+    expect(pill).toHaveClass("border-rule", "text-body");
   });
 
   it("has a Get test USDC button", async () => {

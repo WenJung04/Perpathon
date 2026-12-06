@@ -10,9 +10,9 @@ export function shortAddress(address: string): string {
 }
 
 const triggerClass =
-  "inline-flex min-h-11 items-center rounded-lg bg-course px-3.5 text-sm font-semibold text-white hover:bg-[#1a43d9]";
+  "inline-flex min-h-11 items-center rounded-full bg-course px-3.5 text-sm font-semibold text-onaccent hover:bg-finish";
 const itemClass =
-  "flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-semibold text-ink hover:bg-ground";
+  "flex min-h-11 w-full items-center rounded-full px-3 text-left text-sm font-semibold text-ink hover:bg-raised";
 
 /**
  * The header's wallet control. Disconnected it opens the connect-wallet modal; connected it shows the
@@ -89,7 +89,7 @@ export function WalletButton() {
       {open && (
         <div
           id={menuId}
-          className="absolute right-0 top-full z-50 mt-2 w-52 rounded-xl border-2 border-ink bg-panel p-1 shadow-lg"
+          className="absolute right-0 top-full z-50 mt-2 w-52 rounded-xl border border-rule bg-panel p-1 shadow-lg"
         >
           <button type="button" className={itemClass} onClick={copy}>
             {copied ? "Address copied" : "Copy address"}

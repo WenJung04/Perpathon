@@ -106,7 +106,7 @@ export function BetDialog({
         value={raw}
         aria-invalid={message !== null}
         aria-describedby={message ? ids.error : ids.hint}
-        className="num box-border w-full rounded-lg border-[1.5px] border-rule bg-panel px-3 py-[11px] text-lg font-semibold text-ink"
+        className="num box-border w-full rounded-lg border border-rule bg-panel px-3 py-[11px] text-lg font-semibold text-ink"
         onChange={(e) => setRaw(e.target.value)}
       />
       {message ? (
@@ -146,8 +146,8 @@ export function BetDialog({
           type="button"
           disabled={!ready}
           aria-busy={busy !== null}
-          className={`inline-flex min-h-12 w-full items-center justify-center rounded-[10px] px-4 py-3.5 text-base font-bold disabled:opacity-60 ${
-            yes ? "bg-course text-white hover:bg-[#1a43d9]" : "bg-ink text-white hover:bg-[#1a2750]"
+          className={`inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold disabled:opacity-60 ${
+            yes ? "bg-course text-onaccent hover:bg-finish" : "border border-rule bg-raised text-ink hover:bg-[#1f2535]"
           }`}
           onClick={submit}
         >
@@ -156,7 +156,7 @@ export function BetDialog({
         <button
           type="button"
           disabled={busy !== null}
-          className="inline-flex min-h-12 w-full items-center justify-center rounded-[10px] border-[1.5px] border-rule bg-panel px-4 py-3.5 text-base font-bold text-ink disabled:opacity-60"
+          className="inline-flex min-h-12 w-full items-center justify-center rounded-full border border-rule bg-panel px-4 py-3.5 text-base font-bold text-ink disabled:opacity-60"
           onClick={onClose}
         >
           Cancel

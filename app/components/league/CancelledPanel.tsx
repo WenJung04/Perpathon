@@ -43,7 +43,7 @@ export function CancelledPanel({ address, league, onChanged }: { address: Public
   let action;
   if (!wallet.publicKey) {
     action = (
-      <button type="button" className={`${panelButton} bg-ink text-white hover:bg-[#1a2750] hover:text-white`} onClick={() => setVisible(true)}>
+      <button type="button" className={`${panelButton} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink`} onClick={() => setVisible(true)}>
         Connect a wallet to claim
       </button>
     );
@@ -57,7 +57,7 @@ export function CancelledPanel({ address, league, onChanged }: { address: Public
         type="button"
         disabled={busy !== null}
         aria-busy={busy !== null}
-        className={`${panelButton} bg-course text-white hover:bg-[#1a43d9] hover:text-white`}
+        className={`${panelButton} bg-course text-onaccent hover:bg-finish hover:text-onaccent`}
         onClick={claim}
       >
         {busy ? BUSY_LABEL[busy] : `Claim ${amount}`}
@@ -66,7 +66,7 @@ export function CancelledPanel({ address, league, onChanged }: { address: Public
   }
 
   return (
-    <section aria-labelledby={headingId} className="area-crank rounded-2xl border-[3px] border-ink bg-panel p-5 sm:max-w-[560px]">
+    <section aria-labelledby={headingId} className="area-crank rounded-2xl border border-line bg-panel p-5 sm:max-w-[560px]">
       <h2 id={headingId} className="sr-only">
         Refund
       </h2>

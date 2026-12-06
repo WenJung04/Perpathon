@@ -22,7 +22,7 @@ const NAV: NavItem[] = [
 export const GET_STARTED_HREF = "/#get-started";
 
 /**
- * The navy bar: wordmark, Races / Stats (current item underlined in finish yellow), the devnet pill,
+ * The midnight bar: wordmark, Races / Stats (current item underlined in gold), the devnet pill,
  * "Get test USDC" and the wallet button, and under them the live market strip. Matches the header of the canvas mockups.
  */
 export function SiteHeader() {
@@ -30,11 +30,11 @@ export function SiteHeader() {
   const router = useRouter();
 
   return (
-    <header className="bg-ink text-white">
+    <header className="border-b border-line bg-ground/80 text-ink backdrop-blur">
       <div className="mx-auto flex max-w-[1360px] flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-7 px-4 py-2 sm:px-8">
         <Link
           href="/"
-          className="inline-flex min-h-11 items-center font-display text-[30px] font-extrabold tracking-[0.01em] text-white no-underline hover:text-white"
+          className="inline-flex min-h-11 items-center font-display text-[28px] font-semibold uppercase tracking-[0.08em] text-ink no-underline hover:text-ink"
         >
           Perpathon
         </Link>
@@ -46,11 +46,11 @@ export function SiteHeader() {
                 key={item.href}
                 href={item.href}
                 aria-current={match === "exact" ? "page" : match === "within" ? "true" : undefined}
-                className={`inline-flex min-h-11 items-center no-underline hover:text-white ${
-                  match ? "font-semibold text-white" : "text-mist"
+                className={`inline-flex min-h-11 items-center no-underline hover:text-ink ${
+                  match ? "font-semibold text-ink" : "text-muted"
                 }`}
               >
-                <span className={`border-b-[3px] pb-0.5 ${match ? "border-finish" : "border-transparent"}`}>
+                <span className={`border-b-2 pb-0.5 ${match ? "border-finish" : "border-transparent"}`}>
                   {item.label}
                 </span>
               </Link>
@@ -60,7 +60,7 @@ export function SiteHeader() {
         <DevnetPill />
         <button
           type="button"
-          className="inline-flex min-h-11 items-center rounded-lg border-[1.5px] border-rail bg-transparent px-3.5 text-sm font-semibold text-white hover:bg-white/10"
+          className="inline-flex min-h-11 items-center rounded-full border border-rule bg-transparent px-3.5 text-sm font-semibold text-ink hover:bg-white/10"
           onClick={() => router.push(GET_STARTED_HREF)}
         >
           Get test USDC

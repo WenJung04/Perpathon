@@ -12,8 +12,8 @@ import type { RankedRow } from "@/lib/race";
 import { CRANK_MAX_AGE_US, sendPriced, sendTx, toUserFacing } from "@/lib/tx";
 import { BUSY_LABEL, type Busy } from "./busy";
 
-const action = "inline-flex min-h-11 items-center justify-center rounded-[10px] px-4 py-2.5 font-bold disabled:opacity-60";
-const solid = `${action} bg-ink text-white hover:bg-[#1a2750]`;
+const action = "inline-flex min-h-11 items-center justify-center rounded-full px-4 py-2.5 font-bold disabled:opacity-60";
+const solid = `${action} border border-rule bg-raised text-ink hover:bg-[#1f2535]`;
 
 type Crank = "start" | "checkpoint" | `liquidate:${number}`;
 
@@ -97,7 +97,7 @@ export function CrankBar({
     );
 
   return (
-    <section aria-labelledby={headingId} className="area-crank rounded-2xl border-[3px] border-finish bg-panel p-5">
+    <section aria-labelledby={headingId} className="area-crank rounded-2xl border border-course/50 bg-panel p-5">
       <h2 id={headingId} className="m-0 mb-3 font-display text-[28px] font-bold">
         Anyone can move the race on
       </h2>
@@ -132,12 +132,12 @@ export function CrankBar({
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {liquidatable.map((row) => (
               <li key={row.slot} className="flex items-center gap-4 border-t border-line pt-2">
-                <span className="num font-display text-xl font-bold">{row.bib}</span>
+                <span className="num font-mono text-xl font-bold">{row.bib}</span>
                 <span className="num flex-1 text-body">{shortAddress(row.owner.toBase58())}</span>
                 <button
                   type="button"
                   aria-label={`Liquidate ${row.bib}`}
-                  className="min-h-11 rounded-md border-2 border-ink bg-panel px-3.5 font-bold text-ink hover:bg-ground disabled:opacity-60"
+                  className="min-h-11 rounded-md border border-rule bg-panel px-3.5 font-bold text-ink hover:bg-raised disabled:opacity-60"
                   disabled={busy !== null}
                   onClick={() => liquidate(row)}
                 >

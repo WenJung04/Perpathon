@@ -69,7 +69,7 @@ export function RacesTable({
               const href = `/league/${address.toBase58()}`;
               const act = action(status.stage, status.joinable, name);
               return (
-                <div key={address.toBase58()} role="row" className={`${ROW} border-b border-[#EEF1F7] py-3`}>
+                <div key={address.toBase58()} role="row" className={`${ROW} border-b border-line py-3`}>
                   <span role="cell">
                     <Link href={href} className="inline-flex min-h-11 items-center text-[17px] font-bold text-ink no-underline hover:text-course hover:underline">
                       {name}
@@ -90,8 +90,8 @@ export function RacesTable({
                       aria-label={act.label}
                       className={
                         act.primary
-                          ? "inline-flex min-h-11 items-center rounded-lg bg-course px-4 font-bold text-white no-underline hover:bg-[#1a43d9] hover:text-white"
-                          : "inline-flex min-h-11 items-center rounded-lg border-[1.5px] border-rule bg-panel px-[15px] font-semibold text-ink no-underline hover:bg-ground hover:text-ink"
+                          ? "inline-flex min-h-11 items-center rounded-full bg-course px-4 font-bold text-onaccent no-underline hover:bg-finish hover:text-onaccent"
+                          : "inline-flex min-h-11 items-center rounded-full border border-rule bg-panel px-[15px] font-semibold text-ink no-underline hover:bg-raised hover:text-ink"
                       }
                     >
                       {act.text}

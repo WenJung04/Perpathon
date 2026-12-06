@@ -13,8 +13,8 @@ export function HowItWorks() {
       </h2>
       <ol className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-4 p-0">
         {STEPS.map((step) => (
-          <li key={step.n} className="rounded-[14px] border-t-[6px] border-course bg-panel p-5">
-            <span aria-hidden="true" className="num font-display text-[40px] font-extrabold leading-none text-course">
+          <li key={step.n} className="rounded-[14px] border border-line bg-panel p-5">
+            <span aria-hidden="true" className="font-display text-[44px] font-semibold leading-none text-course">
               {step.n}
             </span>
             <h3 className="mb-1.5 mt-2 text-lg font-bold">{step.title}</h3>

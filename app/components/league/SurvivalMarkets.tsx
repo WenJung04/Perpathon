@@ -16,8 +16,8 @@ const bibOf = (index: number) => String(index + 1).padStart(3, "0");
 const isOut = (slot: SlotView) => slot.status === "CUT" || slot.status === "LIQUIDATED";
 
 const buy = "min-h-11 flex-1 rounded-md px-2 py-1.5 text-[13px] font-semibold disabled:opacity-60";
-const buyYes = `${buy} border-[1.5px] border-course bg-panel text-course hover:bg-[#EEF2FF]`;
-const buyNo = `${buy} border-[1.5px] border-rule bg-panel text-ink hover:bg-ground`;
+const buyYes = `${buy} border border-course bg-panel text-course hover:bg-course/10`;
+const buyNo = `${buy} border border-rule bg-panel text-ink hover:bg-raised`;
 
 /** The most survival markets a race has (the program's `MAX_FEATURED`): the first runners to join get them. */
 const MAX_MARKETS = 8;
@@ -118,12 +118,12 @@ export function SurvivalMarkets({ address, league, nowSecs, funds, me, onChanged
     const percent = price === null ? 0 : Math.round(price * 100);
     return (
       <li key={e.slot} className="grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
-        <span className="num font-display text-[22px] font-bold">{bib}</span>
+        <span className="num font-mono text-[22px] font-bold">{bib}</span>
         <span className="min-w-0">
           <span className="num block truncate text-sm">
             {label}
           </span>
-          <span aria-hidden="true" className="mt-1 block h-1.5 overflow-hidden rounded-[3px] bg-[#E6EAF4]">
+          <span aria-hidden="true" className="mt-1 block h-1.5 overflow-hidden rounded-[3px] bg-rule">
             <span className="block h-full bg-course" style={{ width: `${percent}%` }} />
           </span>
         </span>

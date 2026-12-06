@@ -17,8 +17,8 @@ const RESOLUTIONS: { value: CandleResolution; label: string }[] = [
   { value: "15", label: "15m" },
 ];
 
-const UP = "#0e7a45";
-const DOWN = "#c2261b";
+const UP = "#6fcf97";
+const DOWN = "#ef7370";
 
 /** The candle the live price belongs to: the last one while its time is still running, else a new one opening at the last close. */
 export function withLivePrice(last: Candle, price: number, nowSecs: number, candleSecs: number): Candle {
@@ -72,8 +72,8 @@ export function PriceChart({
         if (disposed || !box.current) return;
         made = mod.createChart(box.current, {
           autoSize: true,
-          layout: { background: { type: mod.ColorType.Solid, color: "#FFFFFF" }, textColor: "#44506B", fontSize: 12 },
-          grid: { vertLines: { color: "#EEF1F8" }, horzLines: { color: "#EEF1F8" } },
+          layout: { background: { type: mod.ColorType.Solid, color: "#0e121b" }, textColor: "#8f97ab", fontSize: 12 },
+          grid: { vertLines: { color: "#161c2a" }, horzLines: { color: "#161c2a" } },
           rightPriceScale: { borderVisible: false },
           timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
         });
@@ -135,7 +135,7 @@ export function PriceChart({
     if (!ready || !s || !mod) return;
     const made: IPriceLine[] = [];
     if (entry !== null) {
-      made.push(s.createPriceLine({ price: entry, color: "#0C1633", lineWidth: 1, lineStyle: mod.LineStyle.Dashed, axisLabelVisible: true, title: "Entry" }));
+      made.push(s.createPriceLine({ price: entry, color: "#d4b062", lineWidth: 1, lineStyle: mod.LineStyle.Dashed, axisLabelVisible: true, title: "Entry" }));
     }
     if (liquidationCents !== null) {
       made.push(s.createPriceLine({ price: liquidationCents / 100, color: DOWN, lineWidth: 1, lineStyle: mod.LineStyle.Dashed, axisLabelVisible: true, title: "Liquidation" }));
@@ -148,7 +148,7 @@ export function PriceChart({
 
   const price = prices?.[market];
   const stats = day ? dayStats(day, price, Math.floor(Date.now() / 1000)) : null;
-  const tab =(on: boolean) => `min-h-9 rounded-lg px-3 text-[13px] font-bold ${on ? "bg-ink text-white" : "border-[1.5px] border-[#D5DBEA] bg-panel text-ink hover:bg-ground"}`;
+  const tab =(on: boolean) => `min-h-9 rounded-full px-3 text-[13px] font-bold ${on ? "bg-course text-onaccent" : "border border-rule bg-panel text-ink hover:bg-raised"}`;
   return (
     <section aria-labelledby={headingId} className="area-chart flex flex-col rounded-2xl bg-panel p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

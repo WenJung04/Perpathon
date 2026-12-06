@@ -7,7 +7,7 @@ import { formatChips } from "@/lib/league";
 import { raceBib, raceName, topStackChips, type Spotlight } from "@/lib/races";
 import { cardDark, cardOutlined } from "./NextRaceCard";
 
-const FIGURE = "num mb-3.5 mt-0 font-display font-extrabold leading-[0.9] text-course text-[72px] sm:text-[96px]";
+const FIGURE = "num mb-3.5 mt-0 font-mono font-semibold leading-[0.9] text-course text-[48px] sm:text-[60px]";
 
 /**
  * The hero card when no race is open to join: the live race (checkpoint, runners left, pot) or the finished race with the
@@ -23,13 +23,13 @@ export function RaceSpotlightCard({ spotlight, onCreate }: { spotlight: Spotligh
   const top = topStackChips(league);
 
   return (
-    <article aria-labelledby={headingId} className="w-full max-w-[440px] flex-[1_1_360px] overflow-hidden rounded-2xl border-[3px] border-ink bg-panel">
-      <div className="flex items-center justify-between gap-3 bg-finish px-[22px] py-3.5">
-        <h2 id={headingId} className="m-0 flex items-center gap-2 text-base font-bold">
+    <article aria-labelledby={headingId} className="w-full max-w-[440px] flex-[1_1_360px] overflow-hidden rounded-2xl border border-line bg-panel">
+      <div className="flex items-center justify-between gap-3 border-b border-line bg-course/10 px-[22px] py-3.5">
+        <h2 id={headingId} className="m-0 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-course">
           {live && <span aria-hidden="true" className="inline-block size-2.5 rounded-full bg-long motion-safe:animate-pulse" />}
           {live ? "Live now" : "Finished race"}: {raceName(league)}
         </h2>
-        <span className="num font-display text-[26px] font-extrabold leading-none">{raceBib(league)}</span>
+        <span className="num font-mono text-[20px] font-semibold leading-none text-body">{raceBib(league)}</span>
       </div>
       <div className="px-[22px] pb-[22px] pt-5">
         <p className="m-0 font-semibold text-body">{live ? "Checkpoint" : "Survivors"}</p>

@@ -31,9 +31,9 @@ const BUSY_LABEL: Record<TxStatus | "preparing", string> = {
   confirming: "Confirming",
 };
 
-const wide = "inline-flex min-h-12 w-full items-center justify-center rounded-[10px] px-4 py-3.5 text-base font-bold no-underline";
-const dark = `${wide} bg-ink text-white hover:bg-[#1a2750] hover:text-white disabled:opacity-60`;
-const outlined = `${wide} border-2 border-ink bg-panel text-ink hover:bg-ground hover:text-ink`;
+const wide = "inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold no-underline";
+const dark = `${wide} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink disabled:opacity-60`;
+const outlined = `${wide} border border-rule bg-panel text-ink hover:bg-raised hover:text-ink`;
 /** The card's two button styles, for the spotlight card beside it. */
 export { dark as cardDark, outlined as cardOutlined };
 
@@ -67,9 +67,9 @@ export function NextRaceCard({
 
   if (!entry) {
     return (
-      <article aria-labelledby={headingId} className="w-full max-w-[440px] flex-[1_1_360px] overflow-hidden rounded-2xl border-[3px] border-ink bg-panel">
-        <div className="bg-finish px-[22px] py-3.5">
-          <h2 id={headingId} className="m-0 text-base font-bold">
+      <article aria-labelledby={headingId} className="w-full max-w-[440px] flex-[1_1_360px] overflow-hidden rounded-2xl border border-line bg-panel">
+        <div className="border-b border-line bg-course/10 px-[22px] py-3.5">
+          <h2 id={headingId} className="m-0 text-xs font-semibold uppercase tracking-[0.16em] text-course">
             {loading ? "Next race" : "No race is open"}
           </h2>
         </div>
@@ -113,18 +113,18 @@ export function NextRaceCard({
   };
 
   return (
-    <article aria-labelledby={headingId} className="w-full max-w-[440px] flex-[1_1_360px] overflow-hidden rounded-2xl border-[3px] border-ink bg-panel">
-      <div className="flex items-center justify-between gap-3 bg-finish px-[22px] py-3.5">
-        <h2 id={headingId} className="m-0 text-base font-bold">
+    <article aria-labelledby={headingId} className="w-full max-w-[440px] flex-[1_1_360px] overflow-hidden rounded-2xl border border-line bg-panel">
+      <div className="flex items-center justify-between gap-3 border-b border-line bg-course/10 px-[22px] py-3.5">
+        <h2 id={headingId} className="m-0 text-xs font-semibold uppercase tracking-[0.16em] text-course">
           Next race: {name}
         </h2>
-        <span className="num font-display text-[26px] font-extrabold leading-none">{raceBib(league)}</span>
+        <span className="num font-mono text-[20px] font-semibold leading-none text-body">{raceBib(league)}</span>
       </div>
       <div className="px-[22px] pb-[22px] pt-5">
         <p className="m-0 font-semibold text-body">Starts in</p>
         <p
           role="timer"
-          className={`num mb-3.5 mt-0 font-display font-extrabold leading-[0.9] text-course ${
+          className={`num mb-3.5 mt-0 font-mono font-semibold leading-[0.9] text-course ${
             countdown.length > 5 ? "text-[44px] sm:text-[64px]" : "text-[72px] sm:text-[96px]"
           }`}
         >

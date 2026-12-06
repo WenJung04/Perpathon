@@ -17,7 +17,7 @@ const dash = "–";
 
 function Card({ children, headingId }: { children: React.ReactNode; headingId: string }) {
   return (
-    <section aria-labelledby={headingId} className="area-primary rounded-2xl border-[3px] border-ink bg-panel p-5">
+    <section aria-labelledby={headingId} className="area-primary rounded-2xl border border-line bg-panel p-5">
       <h2 id={headingId} className="m-0 mb-3.5 font-display text-[30px] font-bold">
         Trade
       </h2>
@@ -97,7 +97,7 @@ export function TradeTicket({
   if (!wallet.publicKey) {
     return (
       <Card headingId={headingId}>
-        <button type="button" className="inline-flex min-h-12 w-full items-center justify-center rounded-[10px] bg-ink px-4 py-3.5 font-bold text-white hover:bg-[#1a2750]" onClick={() => setVisible(true)}>
+        <button type="button" className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-course px-4 py-3.5 font-bold text-onaccent hover:bg-finish" onClick={() => setVisible(true)}>
           Connect a wallet to trade
         </button>
       </Card>
@@ -164,7 +164,7 @@ export function TradeTicket({
   }
 
   const toggle = (on: boolean, tone: string) =>
-    `min-h-11 rounded-lg px-1 py-2 font-bold ${on ? tone : "border-[1.5px] border-[#D5DBEA] bg-panel text-ink"}`;
+    `min-h-11 rounded-full px-1 py-2 font-bold ${on ? tone : "border border-rule bg-panel text-ink"}`;
   const price = (m: Market) => (prices ? formatPrice(prices[m]) : null);
 
   return (
@@ -176,7 +176,7 @@ export function TradeTicket({
             type="button"
             aria-pressed={market === m}
             aria-label={price(m) ? `${m} ${price(m)}` : m}
-            className={`${toggle(market === m, "border-2 border-course bg-[#EEF2FF] text-ink")} leading-tight`}
+            className={`${toggle(market === m, "border border-course bg-course/10 text-ink")} leading-tight`}
             onClick={() => setMarket(m)}
           >
             {m}
@@ -186,13 +186,13 @@ export function TradeTicket({
         ))}
       </div>
       <div role="group" aria-label="Direction" className="mb-3.5 grid grid-cols-2 gap-1.5">
-        <button type="button" aria-pressed={side === "long"} className={toggle(side === "long", "border-0 bg-long text-white")} onClick={() => setSide("long")}>
+        <button type="button" aria-pressed={side === "long"} className={toggle(side === "long", "border-0 bg-long text-onaccent")} onClick={() => setSide("long")}>
           Long
         </button>
         <button
           type="button"
           aria-pressed={side === "short"}
-          className={side === "short" ? toggle(true, "border-0 bg-short text-white") : "min-h-11 rounded-lg border-[1.5px] border-[#D5DBEA] bg-panel px-1 py-2 font-bold text-short"}
+          className={side === "short" ? toggle(true, "border-0 bg-short text-onaccent") : "min-h-11 rounded-full border border-rule bg-panel px-1 py-2 font-bold text-short"}
           onClick={() => setSide("short")}
         >
           Short
@@ -247,7 +247,7 @@ export function TradeTicket({
         value={raw}
         aria-invalid={message !== null}
         aria-describedby={message ? errorId : hintId}
-        className="num box-border w-full rounded-lg border-[1.5px] border-rule bg-panel px-3 py-[11px] text-lg font-semibold text-ink"
+        className="num box-border w-full rounded-lg border border-rule bg-panel px-3 py-[11px] text-lg font-semibold text-ink"
         onChange={(e) => {
           setRaw(e.target.value);
           setConfirmed(false);
@@ -272,7 +272,7 @@ export function TradeTicket({
             <button
               key={label as string}
               type="button"
-              className="min-h-9 rounded-lg border-[1.5px] border-[#D5DBEA] bg-panel px-1 text-[13px] font-bold text-ink hover:bg-ground"
+              className="min-h-9 rounded-full border border-rule bg-panel px-1 text-[13px] font-bold text-ink hover:bg-raised"
               onClick={() => {
                 setRaw(String(Math.max(1, Math.floor(figures.free * (share as number)))));
                 setConfirmed(false);
@@ -300,14 +300,14 @@ export function TradeTicket({
         type="button"
         disabled={blocked}
         aria-busy={busy !== null}
-        className={`inline-flex min-h-12 w-full items-center justify-center rounded-[10px] px-4 py-3.5 text-base font-bold text-white disabled:opacity-60 ${
-          side === "long" ? "bg-course hover:bg-[#1a43d9]" : "bg-short hover:bg-[#a31f15]"
+        className={`inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold text-onaccent disabled:opacity-60 ${
+          side === "long" ? "bg-long hover:bg-[#8adcab]" : "bg-short hover:bg-[#f48a87]"
         }`}
         onClick={submit}
       >
         {buttonLabel}
       </button>
-      {hint && <p className="mb-0 mt-2.5 rounded-lg bg-[#FFF4CC] px-2.5 py-2 text-[13px] text-[#7A4B00]">{hint}</p>}
+      {hint && <p className="mb-0 mt-2.5 rounded-lg bg-course/12 px-2.5 py-2 text-[13px] text-finish">{hint}</p>}
       {error && (
         <p role="alert" className="mb-0 mt-3 font-semibold text-short">
           {error}

@@ -13,7 +13,7 @@ import { Change } from "./Change";
 export function MarketStrip() {
   const views = useMarketStats();
   return (
-    <section aria-label="Market prices" className="border-t border-white/10">
+    <section aria-label="Market prices" className="border-t border-line">
       <div className="mx-auto flex max-w-[1360px] gap-x-5 overflow-x-auto px-4 py-1.5 text-sm sm:gap-x-7 sm:px-8">
         {MARKETS.map((market) => {
           const { price, stats } = views[market];
@@ -21,8 +21,8 @@ export function MarketStrip() {
           return (
             <div key={market} className="flex shrink-0 flex-col sm:flex-row sm:items-baseline sm:gap-2">
               <span className="flex items-baseline gap-2">
-                <span className="font-semibold text-mist">{market}</span>
-                <span className="num text-white">{price === null ? "–" : formatPrice(price)}</span>
+                <span className="font-semibold text-muted">{market}</span>
+                <span className="num text-ink">{price === null ? "–" : formatPrice(price)}</span>
               </span>
               <Change changePct={stats?.changePct ?? null} onDark />
             </div>

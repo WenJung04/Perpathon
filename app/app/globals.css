@@ -1,36 +1,41 @@
 @import "tailwindcss";
 
 /*
- * Race-day design system. The palette, type and rules come from the Claude Design canvas
- * (docs/design/*.dc.html). Tokens are Tailwind theme values, so they are classes:
- *   bg-ground  bg-panel  text-ink  bg-ink  bg-course  text-course  bg-finish  text-long  text-short  text-muted
- *   font-display (Big Shoulders Display, headings and big numerals)  font-sans (Public Sans, text)
- * Numbers use tabular figures: put `num` (or Tailwind's `tabular-nums`) on anything that ticks.
+ * "Midnight" design system: near-black navy, gold accent, glass cards with hairline borders. Tokens are Tailwind theme
+ * values, so they are classes:
+ *   bg-ground  bg-panel  bg-raised  text-ink  bg-course (gold)  text-course  bg-finish  text-onaccent  text-long  text-short  text-muted
+ *   font-display (Cormorant Garamond, headings)  font-sans (Inter, text)  font-mono (JetBrains Mono, numbers and prices)
+ * `ink` is the TEXT colour (near white) and is no longer a dark fill: use bg-raised for a dark button, bg-panel for a card.
+ * Numbers use tabular figures in the mono face: put `num` on anything that ticks.
  */
 @theme {
-  --color-ink: #0c1633; /* navy: header, text, outlines */
-  --color-course: #1f4fff; /* course blue: primary actions, the timer */
-  --color-finish: #ffc800; /* finish yellow: the pill, current-nav underline, focus ring */
-  --color-ground: #f3f5fa; /* page background */
-  --color-panel: #ffffff; /* cards and tables */
-  --color-long: #0e7a45; /* long / gains */
-  --color-short: #c2261b; /* short / losses / the cut line */
-  --color-muted: #5a6480; /* labels and captions */
+  --color-ink: #ece8df; /* primary text (warm off-white) */
+  --color-course: #d4b062; /* gold: primary actions, links, the timer */
+  --color-finish: #e6c97f; /* bright gold: hover, current-nav underline, focus ring */
+  --color-ground: #07090f; /* page background */
+  --color-panel: #0e121b; /* cards and tables (glass over the ground) */
+  --color-raised: #171c28; /* quiet buttons, selected tiles, hover fills */
+  --color-onaccent: #14100a; /* text on a gold, green or red fill */
+  --color-long: #6fcf97; /* long / gains */
+  --color-short: #ef7370; /* short / losses / the cut line */
+  --color-muted: #8f97ab; /* labels and captions */
 
-  /* Supporting tones taken from the canvas. */
-  --color-body: #3a4566; /* secondary body text */
-  --color-line: #e1e6f2; /* table rules */
-  --color-rule: #b9c3dc; /* input and quiet-button borders */
-  --color-mist: #c9d3f2; /* links and rails on the navy header */
-  --color-rail: #5f74b8; /* outline buttons on the navy header */
+  /* Supporting tones. */
+  --color-body: #b9bfce; /* secondary body text */
+  --color-line: #1d2332; /* hairlines: card borders, table rules */
+  --color-rule: #2f3850; /* input and quiet-button borders */
+  --color-mist: #c4cadb; /* links on the header */
+  --color-rail: #3a4260; /* outline buttons on the header */
 }
 
 @theme inline {
-  --font-display: var(--font-big-shoulders), "Arial Narrow", sans-serif;
-  --font-sans: var(--font-public-sans), system-ui, sans-serif;
+  --font-display: var(--font-cormorant), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
 
 @utility num {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -38,10 +43,15 @@
 @layer base {
   html {
     background: var(--color-ground);
+    color-scheme: dark;
   }
 
   body {
-    background: var(--color-ground);
+    background:
+      radial-gradient(900px 520px at 12% -6%, rgba(212, 176, 98, 0.1), transparent 70%),
+      radial-gradient(1000px 640px at 100% 8%, rgba(60, 90, 170, 0.14), transparent 70%),
+      var(--color-ground);
+    background-attachment: fixed;
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: 15px;
@@ -63,11 +73,11 @@
   }
 
   a:hover {
-    color: var(--color-ink);
+    color: var(--color-finish);
   }
 
   :focus-visible {
-    outline: 3px solid var(--color-finish);
+    outline: 2px solid var(--color-finish);
     outline-offset: 2px;
   }
 }
@@ -82,7 +92,7 @@
   min-height: 44px;
   padding: 10px 16px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 12px;
   background: transparent;
   color: var(--color-ink);
   font-family: var(--font-sans);
@@ -92,7 +102,7 @@
 }
 
 .wallet-adapter-button:not([disabled]):hover {
-  background: #eef2ff;
+  background: var(--color-raised);
 }
 
 .wallet-adapter-button[disabled] {
@@ -129,7 +139,8 @@
   z-index: 1040;
   overflow-y: auto;
   opacity: 0;
-  background: color-mix(in srgb, var(--color-ink) 60%, transparent);
+  background: rgba(3, 5, 10, 0.78);
+  backdrop-filter: blur(6px);
   transition: opacity linear 150ms;
 }
 
@@ -167,9 +178,10 @@
   box-sizing: border-box;
   max-width: 400px;
   overflow: hidden;
-  border: 3px solid var(--color-ink);
-  border-radius: 16px;
+  border: 1px solid var(--color-rule);
+  border-radius: 20px;
   background: var(--color-panel);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
   color: var(--color-ink);
   font-family: var(--font-sans);
 }
@@ -183,8 +195,8 @@
   padding: 44px 56px 20px 24px;
   align-self: stretch;
   font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 700;
+  font-size: 32px;
+  font-weight: 600;
   line-height: 1.05;
   color: var(--color-ink);
 }
@@ -200,7 +212,7 @@
   height: 44px;
   border: 0;
   border-radius: 50%;
-  background: var(--color-ground);
+  background: var(--color-raised);
 }
 
 .wallet-adapter-modal-button-close svg {
@@ -268,9 +280,9 @@
   margin-top: 32px;
   padding: 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   background: var(--color-course);
-  color: #fff;
+  color: var(--color-onaccent);
   font-size: 16px;
   font-weight: 700;
 }
@@ -286,9 +298,11 @@
   }
 }
 
-/* Big Shoulders Display is the opsz 72 cut of the variable Big Shoulders family. */
+/* Cormorant Garamond: lining figures (its default old-style ones look odd in a heading), one weight whatever the class says. */
 .font-display {
-  font-variation-settings: "opsz" 72;
+  font-weight: 600;
+  font-feature-settings: "lnum" 1;
+  letter-spacing: -0.005em;
 }
 
 /*
@@ -363,5 +377,84 @@
   }
   .area-footer {
     grid-area: footer;
+  }
+}
+
+/*
+ * The lobby's "Built with" strip (components/lobby/BuiltWith.tsx): two identical lists in one track, moved left by half of
+ * the track's width, so the loop has no seam. Each list ends with the same gap that separates its items.
+ */
+.built-mask {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+
+.built-track {
+  display: flex;
+  width: max-content;
+  animation: built-slide 40s linear infinite;
+}
+
+.built-mask:hover .built-track,
+.built-mask:focus-within .built-track {
+  animation-play-state: paused;
+}
+
+.built-list {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3.5rem;
+  min-width: 100vw;
+  margin: 0;
+  padding: 0 3.5rem 0 0;
+  list-style: none;
+  justify-content: space-around;
+}
+
+.built-item {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--color-body);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  opacity: 0.7;
+  transition: opacity 150ms;
+}
+
+.built-item:hover,
+.built-item:focus-visible {
+  color: var(--color-ink);
+  opacity: 1;
+}
+
+@keyframes built-slide {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .built-mask {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .built-track {
+    width: auto;
+    animation: none;
+  }
+  .built-list {
+    flex-wrap: wrap;
+    min-width: 0;
+    padding-right: 0;
+    row-gap: 0.5rem;
+  }
+  .built-list[aria-hidden="true"] {
+    display: none;
   }
 }

@@ -3,9 +3,9 @@ import type { LeagueEntry } from "@/lib/races";
 import { raceName } from "@/lib/races";
 
 export const primaryButton =
-  "inline-flex min-h-11 items-center justify-center rounded-[10px] bg-course px-[22px] py-3 text-base font-bold text-white no-underline hover:bg-[#1a43d9] hover:text-white";
+  "inline-flex min-h-11 items-center justify-center rounded-full bg-course px-[22px] py-3 text-base font-bold text-onaccent no-underline hover:bg-finish hover:text-onaccent";
 export const outlineButton =
-  "inline-flex min-h-11 items-center justify-center rounded-[10px] border-2 border-ink bg-panel px-5 py-2.5 text-base font-bold text-ink no-underline hover:bg-ground hover:text-ink";
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-rule bg-panel px-5 py-2.5 text-base font-bold text-ink no-underline hover:bg-raised hover:text-ink";
 
 /** "Outlast the market." with the canvas copy, a way into the next open race and the create-a-race button. */
 export function Hero({ next, onCreate }: { next: LeagueEntry | null; onCreate: () => void }) {
