@@ -9,7 +9,7 @@ Everyone buys in with 10 mUSDC and gets the same 10,000 chips. You can trade SOL
 | Live site (devnet, play money) | <https://perpathon.vercel.app> |
 | Demo video (2:30) | TBD: link goes here before submission |
 | Program on Solana Explorer | [`2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq`](https://explorer.solana.com/address/2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq?cluster=devnet) |
-| A settled race, with its resolved markets | TBD: league address and two market addresses go here after the filmed Sprint |
+| A settled race, with its resolved markets | Sprint 6110, a full-size test race: league [`84z22YJSxqwDrqTZdSukz77woXNty4XWQ47WVeXEV7WQ`](https://explorer.solana.com/address/84z22YJSxqwDrqTZdSukz77woXNty4XWQ47WVeXEV7WQ?cluster=devnet) ([on the site](https://perpathon.vercel.app/league/84z22YJSxqwDrqTZdSukz77woXNty4XWQ47WVeXEV7WQ)). Survival markets the program resolved: [`56d38e3a…QibKY`](https://explorer.solana.com/address/56d38e3aicVh61DLoh1rcZqnZrVTypNhBxFGRo8QibKY?cluster=devnet) and [`HPZiHNxS…xvE`](https://explorer.solana.com/address/HPZiHNxSpsh3hmiELZg3ZAu1SG8LRM1bkVzXLszi6xvE?cluster=devnet) (survivors), [`D7gd3ESR…hxo3s`](https://explorer.solana.com/address/D7gd3ESRRNhr4NL8YfXgFcuRrMM2tFhjKjSJgidhxo3s?cluster=devnet) (a runner who was cut) |
 | Stats of everything that ran | `/stats` on the live site |
 | Run it yourself | [docs/DEVELOPING.md](docs/DEVELOPING.md) |
 
@@ -121,7 +121,9 @@ Numbers come from the chain, not from us: `/stats` reads them from the League ac
 | Bets placed on those markets | TBD |
 | Claim transactions | TBD |
 
-**Tests** (as of 6 Dec 2026). Rust: 114 test functions, among them LiteSVM integration tests that load the same SBPFv3 program that is deployed. Website: 642 tests (vitest). Client package: 67. Scripts and keeper: 95. Plus a devnet smoke test that runs a 3-runner league through every instruction. Run them as in [docs/DEVELOPING.md](docs/DEVELOPING.md).
+**A full-size race, run on devnet** (6 to 7 Dec 2026, Sprint 6110, with our own bot wallets, so it is not in the table above): 9 runners paid 10 mUSDC each into a 90 mUSDC pot; 3 checkpoints, 7 minutes apart; the keeper made and seeded 8 survival markets with 50 mUSDC each; 2 runners survived (final stacks 10,188.73 and 9,846.88 chips) and 7 were cut. After the last checkpoint the keeper had the program resolve all 8 markets, claimed the creator fee (4.5 mUSDC, 5% of the pot) and swept the market authority.
+
+**Tests** (as of 7 Dec 2026). Rust: 114 test functions (42 inside the program's source and 72 in its integration tests), among them LiteSVM integration tests that load the same SBPFv3 program that is deployed. Website: 692 tests (vitest). Client package: 67. Scripts and keeper: 95. Plus a devnet smoke test that runs a 3-runner league through every instruction. Run them as in [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 ## Roadmap
 
@@ -141,6 +143,7 @@ Everything here was written for this hackathon, starting 3 Dec 2026. We build on
 
 ## More
 
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the system works end to end, with diagrams: a race, a trade, a checkpoint, the spectator markets, the keeper and the trust model.
 - [docs/DEVELOPING.md](docs/DEVELOPING.md): toolchain, build, test, deploy, the keeper, the environment variables, the RPC relay.
 - [docs/demo-checklist.md](docs/demo-checklist.md): how a Sprint is run and filmed, and what to do when something fails.
 - [docs/superpowers/specs/2026-12-04-perpathon-design.md](docs/superpowers/specs/2026-12-04-perpathon-design.md): the design.
