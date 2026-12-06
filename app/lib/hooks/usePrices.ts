@@ -46,8 +46,8 @@ export type Prices = {
  * The live SOL, BTC and ETH prices from /api/price, polled every 2 s while the tab is visible. These are for display and
  * for marking positions: a transaction fetches its own price right before signing (`sendPriced`), never this one.
  */
-export function usePrices(): Prices {
-  const { data: update, error, loading, refresh } = usePoll("prices", fetchSharedPrice, PRICE_POLL_MS);
+export function usePrices(intervalMs: number = PRICE_POLL_MS): Prices {
+  const { data: update, error, loading, refresh } = usePoll("prices", fetchSharedPrice, intervalMs);
   const marks = useMemo(() => (update ? marksE6(update) : null), [update]);
   return { update, prices: update?.prices ?? null, marks, error, loading, refresh };
 }

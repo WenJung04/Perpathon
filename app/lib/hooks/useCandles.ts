@@ -20,7 +20,7 @@ async function fetchCandles(market: Market, resolution: CandleResolution): Promi
   return body.candles;
 }
 
-/** The recent candles of `market` (from /api/history), re-read every 30 s; a new market or size starts over. */
-export function useCandles(market: Market, resolution: CandleResolution): Polled<Candle[]> {
-  return usePoll(`candles:${market}:${resolution}`, () => fetchCandles(market, resolution), CANDLES_POLL_MS);
+/** The recent candles of `market` (from /api/history), re-read every 30 s unless `pollMs` says otherwise; a new market or size starts over. */
+export function useCandles(market: Market, resolution: CandleResolution, pollMs: number = CANDLES_POLL_MS): Polled<Candle[]> {
+  return usePoll(`candles:${market}:${resolution}`, () => fetchCandles(market, resolution), pollMs);
 }
