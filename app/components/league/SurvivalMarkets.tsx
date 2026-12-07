@@ -169,7 +169,7 @@ export function SurvivalMarkets({ address, league, rows, nowSecs, funds, me, onC
       {entries === null ? (
         error ? (
           <p role="alert" className="m-0 text-body">
-            Could not load the markets, trying again.
+            The markets could not be loaded. We will keep trying.
           </p>
         ) : (
           <p className="m-0 text-body">Loading markets</p>

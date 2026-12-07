@@ -77,7 +77,7 @@ const COPY = {
   rateLimited: "Too many price requests, wait a moment and try again",
   priceTimeout: "Prices took too long to arrive, try again",
   noSol: "You need a little devnet SOL for fees. Get some at faucet.solana.com",
-  noUsdc: "Not enough mUSDC for that",
+  noUsdc: "Not enough test USDC for that",
   notConfirmed: "The transaction was sent but we could not confirm it. Check the explorer before trying again",
   expired: "The transaction did not go through in time, try again",
   unknown: "Something went wrong, try again",

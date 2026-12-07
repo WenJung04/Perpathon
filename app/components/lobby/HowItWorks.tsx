@@ -1,8 +1,8 @@
 const STEPS = [
   { n: "1", title: "Buy in", body: "Pay 10 test USDC and get 10,000 chips, the same stack as everyone else." },
-  { n: "2", title: "Trade", body: "Go long or short on SOL, BTC or ETH. Trade at least 10,000 chips per stage to stay active." },
-  { n: "3", title: "Make the cut", body: "At each checkpoint the bottom quarter is out. Getting liquidated also puts you out." },
-  { n: "4", title: "Split the pot", body: "After checkpoint 4, everyone still racing shares the pot by final chips." },
+  { n: "2", title: "Trade", body: "Go long or short on SOL, BTC or ETH. Trade at least 10,000 chips in every stage, or you are cut first." },
+  { n: "3", title: "Make the cut", body: "At each checkpoint the idle runners go first, then the bottom quarter. Getting liquidated also puts you out." },
+  { n: "4", title: "Split the pot", body: "After the last checkpoint, everyone still racing shares the pot by final chips." },
 ] as const;
 
 export function HowItWorks() {
@@ -23,8 +23,7 @@ export function HowItWorks() {
         ))}
       </ol>
       <p className="mb-0 mt-4 text-body">
-        Watching instead? Bet on any featured runner making it to the finish. Those markets settle from the race result, so nobody can fix
-        them.
+        Watching instead? Bet YES or NO on whether a runner makes it to the finish.
       </p>
     </section>
   );

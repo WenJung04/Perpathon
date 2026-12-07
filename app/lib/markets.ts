@@ -320,7 +320,7 @@ export function parseMusdc(raw: string): ParsedAmount {
   const match = /^([0-9]+)(?:\.([0-9]{1,6}))?$/.exec(text);
   if (!match) return { ok: false, message: "Enter an amount like 5 or 2.50" };
   const units = BigInt(match[1]!) * 1_000_000n + BigInt((match[2] ?? "").padEnd(6, "0") || "0");
-  if (units === 0n) return { ok: false, message: "Enter more than 0 mUSDC" };
+  if (units === 0n) return { ok: false, message: "Enter more than 0 test USDC" };
   return { ok: true, units };
 }
 

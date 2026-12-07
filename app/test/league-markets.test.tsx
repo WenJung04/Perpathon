@@ -235,7 +235,7 @@ describe("SurvivalMarkets: buying", () => {
   let pool: ReturnType<typeof poolFixture>;
 
   async function open(side: "yes" | "no", amount?: string) {
-    pool = poolFixture({ marketId: 200n, price: 0.32 }); // 50 mUSDC of liquidity at 32%: the program gave 25,495,321 YES for 10 mUSDC
+    pool = poolFixture({ marketId: 200n, price: 0.32 }); // 50 test USDC of liquidity at 32%: the program gave 25,495,321 YES for 10 test USDC
     await load([pool]);
     asWallet(trader);
     const onChanged = vi.fn();
@@ -243,7 +243,7 @@ describe("SurvivalMarkets: buying", () => {
     await rows();
     fireEvent.click(screen.getByRole("button", { name: `Buy ${side} on runner 001` }));
     const dialog = screen.getByRole("dialog", { name: `Buy ${side} on 001` });
-    if (amount !== undefined) fireEvent.change(within(dialog).getByLabelText("Amount in mUSDC"), { target: { value: amount } });
+    if (amount !== undefined) fireEvent.change(within(dialog).getByLabelText("Amount in test USDC"), { target: { value: amount } });
     return { dialog, onChanged };
   }
 
@@ -256,7 +256,7 @@ describe("SurvivalMarkets: buying", () => {
     const { dialog } = await open("yes", "10");
     const preview = within(dialog).getByRole("group", { name: "Bet preview" });
     expect(SWAP_FEE_BPS).toBe(200n);
-    expect(within(preview).getByText("Fee (2%)").nextElementSibling?.textContent).toBe("0.20 mUSDC");
+    expect(within(preview).getByText("Fee (2%)").nextElementSibling?.textContent).toBe("0.20 test USDC");
     expect(within(preview).getByText("You get about").nextElementSibling?.textContent).toBe("25.50 YES");
     expect(within(preview).getByText("Least you accept").nextElementSibling?.textContent).toBe("24.99 YES");
     expect(within(preview).getByText("Yes price after").nextElementSibling?.textContent).not.toBe("32¢");
@@ -276,7 +276,7 @@ describe("SurvivalMarkets: buying", () => {
     expect(before[0]!.data[0]).toBe(2); // SetComputeUnitLimit
     expect(before[0]!.data.readUInt32LE(1)).toBe(PM_AMM_CU_LIMIT);
 
-    // the accounts pm-AMM does not create: the trader's YES and NO, the DAO's mUSDC, the market authority's mUSDC
+    // the accounts pm-AMM does not create: the trader's YES and NO, the DAO's test USDC, the market authority's test USDC
     expect(ixs).toHaveLength(5);
     expect(ixs.slice(0, 4).map((ix) => ix.keys[1]!.pubkey.toBase58())).toEqual([
       ataOf(trader, pool.yesMint).toBase58(),
@@ -321,17 +321,17 @@ describe("SurvivalMarkets: buying", () => {
     expect(h.funds.refresh).toHaveBeenCalled();
   });
 
-  it("asks nothing of the chain until the amount is a valid number of mUSDC", async () => {
+  it("asks nothing of the chain until the amount is a valid number of test USDC", async () => {
     const { dialog } = await open("yes");
     const submit = () => within(dialog).getByRole("button", { name: "Buy yes" }) as HTMLButtonElement;
     expect(submit().disabled).toBe(true);
-    const field = within(dialog).getByLabelText("Amount in mUSDC");
+    const field = within(dialog).getByLabelText("Amount in test USDC");
     fireEvent.change(field, { target: { value: "abc" } });
     expect(within(dialog).getByText("Enter an amount like 5 or 2.50")).toBeTruthy();
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(submit().disabled).toBe(true);
     fireEvent.change(field, { target: { value: "0" } });
-    expect(within(dialog).getByText("Enter more than 0 mUSDC")).toBeTruthy();
+    expect(within(dialog).getByText("Enter more than 0 test USDC")).toBeTruthy();
     fireEvent.change(field, { target: { value: "2.5" } });
     expect(submit().disabled).toBe(false);
     fireEvent.click(submit());
@@ -339,10 +339,10 @@ describe("SurvivalMarkets: buying", () => {
     expect(num(decodePm(sent().ixs[4]!).data.amountIn)).toBe(2_500_000n);
   });
 
-  it("refuses a bet bigger than the wallet's mUSDC, with the way to get more", async () => {
+  it("refuses a bet bigger than the wallet's test USDC, with the way to get more", async () => {
     h.funds.usdc = 5_000_000n;
     const { dialog } = await open("yes", "10");
-    expect(within(dialog).getByText(/more than the 5 mUSDC you have/)).toBeTruthy();
+    expect(within(dialog).getByText(/more than the 5 test USDC you have/)).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: "Get test USDC" })).toBeTruthy();
     expect((within(dialog).getByRole("button", { name: "Buy yes" }) as HTMLButtonElement).disabled).toBe(true);
     expect(h.sendTx).not.toHaveBeenCalled();

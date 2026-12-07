@@ -193,7 +193,7 @@ export function PriceChart({
         <div ref={box} role="img" aria-label={`${market} price chart`} className="absolute inset-0" />
         {(broken || (error && !data)) && (
           <p className="absolute inset-0 m-0 flex items-center justify-center text-body">
-            {broken ? "The chart could not load" : "The chart is unavailable, trying again"}
+            {broken ? "The chart could not be loaded." : "The chart could not be loaded. We will keep trying."}
           </p>
         )}
         {!broken && !error && !data && (

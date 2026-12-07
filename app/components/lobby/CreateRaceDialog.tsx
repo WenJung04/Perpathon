@@ -24,7 +24,7 @@ const BUSY_LABEL: Record<TxStatus | "preparing", string> = {
 };
 
 const RULES: [label: string, value: string][] = [
-  ["Buy-in", "10 mUSDC"],
+  ["Buy-in", "10 test USDC"],
   ["Max leverage", "20x"],
   ["Maintenance margin", "2.5%"],
   ["Cut at each checkpoint", "Bottom 25%"],

@@ -36,8 +36,8 @@ export function RaceHeader({ league, myIndex, nowSecs }: { league: LeagueView; /
   const status = raceStatus(league, nowSecs);
   const runners = runnersFigure(league);
   const figures: [string, string][] = [
-    ["Buy-in", `${formatUsdc(league.buyIn)} mUSDC`],
-    ["Pot", `${formatUsdc(league.pot)} mUSDC`],
+    ["Buy-in", `${formatUsdc(league.buyIn)} test USDC`],
+    ["Pot", `${formatUsdc(league.pot)} test USDC`],
     [runners.label, runners.value],
     ["Your bib", myIndex === null ? "–" : bibOf(myIndex)],
   ];

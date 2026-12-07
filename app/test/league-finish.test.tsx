@@ -48,7 +48,7 @@ const asWallet = (publicKey: PublicKey | null) => {
 };
 
 // Runners 0 and 1 survived (final chips 20,000 and 10,000), 2 was cut at checkpoint 1, 3 was liquidated in stage 1.
-// Pot 40 mUSDC, host fee 5%: 2 to the host, 38 shared 2:1, which the program floors to 25,333,333 and 12,666,666.
+// Pot 40 test USDC, host fee 5%: 2 to the host, 38 shared 2:1, which the program floors to 25,333,333 and 12,666,666.
 const [first, second, cutter, liquidated, spectator] = [key(), key(), key(), key(), key()];
 function race(over: Partial<LeagueView> = {}, slots: Partial<SlotView>[] = []): LeagueView {
   return leagueView({ totalFinalEquity: 30_000n * E6, ...over }, [
@@ -81,12 +81,12 @@ describe("FinishPanel: the payouts", () => {
   it("lists each survivor's payout by final chips, biggest first, and what the host takes", () => {
     render(<FinishPanel {...ctx(race())} />);
     expect(screen.getByRole("heading", { name: "Race finished" })).toBeTruthy();
-    expect(screen.getByText(/2 runners survived and share 38 mUSDC by final chips/)).toBeTruthy();
-    expect(screen.getByText(/The host's fee is 2 mUSDC of the 40 mUSDC pot/)).toBeTruthy();
+    expect(screen.getByText(/2 runners survived and share 38 test USDC by final chips/)).toBeTruthy();
+    expect(screen.getByText(/The host's fee is 2 test USDC of the 40 test USDC pot/)).toBeTruthy();
     const items = screen.getAllByRole("listitem");
-    expect(items.map((li) => [within(li).getByText(/^\d{3}$/).textContent, within(li).getByText(/mUSDC$/).textContent])).toEqual([
-      ["001", "25.333333 mUSDC"],
-      ["002", "12.666666 mUSDC"],
+    expect(items.map((li) => [within(li).getByText(/^\d{3}$/).textContent, within(li).getByText(/test USDC$/).textContent])).toEqual([
+      ["001", "25.333333 test USDC"],
+      ["002", "12.666666 test USDC"],
     ]);
     expect(items[0]!.textContent).toContain("20,000 chips");
     expect(items[1]!.textContent).toContain("10,000 chips");
@@ -96,19 +96,19 @@ describe("FinishPanel: the payouts", () => {
     const l = race({ totalFinalEquity: 0n }, [{ status: "CUT", finalEquity: 0n }, { status: "LIQUIDATED", finalEquity: 0n }]);
     asWallet(cutter);
     render(<FinishPanel {...ctx(l)} />);
-    expect(screen.getByText(/Nobody survived, so the 38 mUSDC is shared equally between all 4 runners/)).toBeTruthy();
+    expect(screen.getByText(/Nobody survived, so the 38 test USDC is shared equally between all 4 runners/)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Payouts" })).toBeNull();
-    expect(button("Claim 9.5 mUSDC")).not.toBeNull();
+    expect(button("Claim 9.5 test USDC")).not.toBeNull();
   });
 });
 
 describe("FinishPanel: the runner's own claim", () => {
-  it("shows Claim N mUSDC to a survivor and sends the program's claim for their wallet", async () => {
+  it("shows Claim N test USDC to a survivor and sends the program's claim for their wallet", async () => {
     asWallet(first);
     h.sendTx.mockResolvedValue({ signature: "sig" });
     const onChanged = vi.fn();
     render(<FinishPanel {...ctx(race(), { onChanged })} />);
-    fireEvent.click(button("Claim 25.333333 mUSDC")!);
+    fireEvent.click(button("Claim 25.333333 test USDC")!);
     await waitFor(() => expect(h.sendTx).toHaveBeenCalledTimes(1));
     const ixs = sentIxs();
     expect(ixs).toHaveLength(1);
@@ -117,7 +117,7 @@ describe("FinishPanel: the runner's own claim", () => {
     expect(ixs[0]!.keys.find((k) => k.isSigner)?.pubkey.equals(first)).toBe(true);
     expect(ixs[0]!.keys.some((k) => k.pubkey.equals(ADDRESS))).toBe(true);
     expect(ixs[0]!.keys.some((k) => k.pubkey.equals(ataOf(first)))).toBe(true);
-    expect(await screen.findByText("You claimed your 25.333333 mUSDC.")).toBeTruthy();
+    expect(await screen.findByText("You claimed your 25.333333 test USDC.")).toBeTruthy();
     expect(button(/^Claim \d/)).toBeNull();
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(h.funds.refresh).toHaveBeenCalled();
@@ -126,7 +126,7 @@ describe("FinishPanel: the runner's own claim", () => {
   it("gives the second survivor their own, smaller share", () => {
     asWallet(second);
     render(<FinishPanel {...ctx(race())} />);
-    expect(button("Claim 12.666666 mUSDC")).not.toBeNull();
+    expect(button("Claim 12.666666 test USDC")).not.toBeNull();
   });
 
   it("shows no claim to a runner who was cut or liquidated, and says why", () => {
@@ -157,7 +157,7 @@ describe("FinishPanel: the runner's own claim", () => {
   it("shows a payout that was claimed already as done, with no button", () => {
     asWallet(first);
     render(<FinishPanel {...ctx(race({}, [{ claimed: true }]))} />);
-    expect(screen.getByText("You claimed your 25.333333 mUSDC.")).toBeTruthy();
+    expect(screen.getByText("You claimed your 25.333333 test USDC.")).toBeTruthy();
     expect(button(/^Claim \d/)).toBeNull();
   });
 
@@ -168,10 +168,10 @@ describe("FinishPanel: the runner's own claim", () => {
     });
     h.sendTx.mockRejectedValue(refused);
     render(<FinishPanel {...ctx(race())} />);
-    fireEvent.click(button("Claim 25.333333 mUSDC")!);
+    fireEvent.click(button("Claim 25.333333 test USDC")!);
     expect((await screen.findByRole("alert")).textContent).toBe("Payout already claimed");
     expect(document.body.textContent).not.toMatch(/SECRET|rpc\.example|0x177c/);
-    expect(button("Claim 25.333333 mUSDC")!.disabled).toBe(false);
+    expect(button("Claim 25.333333 test USDC")!.disabled).toBe(false);
   });
 });
 
@@ -254,9 +254,9 @@ describe("FinishPanel: the host's buttons", () => {
     chain.putAccount(AUTHORITY, Buffer.alloc(0), 300_000_000);
     chain.putAccount(ataOf(AUTHORITY), tokenAccountData(1_500_000n), 2_039_280);
     render(<FinishPanel {...ctx(hosted())} />);
-    expect(screen.getByText("Host fee: 2 mUSDC")).toBeTruthy();
+    expect(screen.getByText("Host fee: 2 test USDC")).toBeTruthy();
     expect(button("Claim fee")).not.toBeNull();
-    expect(await screen.findByText("Market fees: 1.5 mUSDC and 0.3000 SOL")).toBeTruthy();
+    expect(await screen.findByText("Market fees: 1.5 test USDC and 0.3000 SOL")).toBeTruthy();
     expect(button("Sweep")).not.toBeNull();
   });
 
@@ -285,7 +285,7 @@ describe("FinishPanel: the host's buttons", () => {
     expect(ixs[0]!.keys[1]!.pubkey.equals(ataOf(creator))).toBe(true);
     expect(decodePerp(ixs[1]!).name).toBe("claimCreatorFee");
     expect(ixs[1]!.keys.find((k) => k.isSigner)?.pubkey.equals(creator)).toBe(true);
-    expect(await screen.findByText("You claimed the host fee of 2 mUSDC.")).toBeTruthy();
+    expect(await screen.findByText("You claimed the host fee of 2 test USDC.")).toBeTruthy();
     expect(button("Claim fee")).toBeNull();
   });
 
@@ -293,7 +293,7 @@ describe("FinishPanel: the host's buttons", () => {
     asWallet(creator);
     const { unmount } = render(<FinishPanel {...ctx(hosted({ creatorFeeClaimed: true }))} />);
     expect(button("Claim fee")).toBeNull();
-    expect(screen.getByText("You claimed the host fee of 2 mUSDC.")).toBeTruthy();
+    expect(screen.getByText("You claimed the host fee of 2 test USDC.")).toBeTruthy();
     unmount();
     render(<FinishPanel {...ctx(hosted({ creatorFeeBps: 0 }))} />);
     expect(button("Claim fee")).toBeNull();
@@ -323,7 +323,7 @@ describe("FinishPanel: the host's buttons", () => {
     chain.putAccount(AUTHORITY, Buffer.alloc(0), 300_000_000);
     h.sendTx.mockResolvedValue({ signature: "sig" });
     render(<FinishPanel {...ctx(hosted())} />);
-    expect(await screen.findByText("Market fees: 0 mUSDC and 0.3000 SOL")).toBeTruthy();
+    expect(await screen.findByText("Market fees: 0 test USDC and 0.3000 SOL")).toBeTruthy();
     fireEvent.click(button("Sweep")!);
     await waitFor(() => expect(h.sendTx).toHaveBeenCalledTimes(1));
     expect(sentIxs()[1]!.keys.some((k) => k.pubkey.equals(ataOf(AUTHORITY)))).toBe(false);

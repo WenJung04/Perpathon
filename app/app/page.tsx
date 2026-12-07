@@ -51,9 +51,7 @@ export default function Home() {
       <GetStarted funds={funds} />
       <BuiltWith />
       <footer className="flex flex-wrap gap-x-6 gap-y-1.5 text-[13px] text-muted">
-        <span>Prices from Pyth</span>
-        <span>Survival markets on PREDICT&apos;s pm-AMM</span>
-        <span>Solana devnet</span>
+        <span>Solana devnet, play money</span>
       </footer>
       {creating && <CreateRaceDialog onClose={() => setCreating(false)} />}
     </main>

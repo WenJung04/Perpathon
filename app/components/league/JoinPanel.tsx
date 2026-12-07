@@ -20,7 +20,7 @@ const primary = `${panelButton} bg-course text-onaccent hover:bg-finish hover:te
 const dark = `${panelButton} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink`;
 
 /**
- * The registration card: "Join for 10 mUSDC" (an unpriced `join_league`) for a wallet that can pay, or the step the
+ * The registration card: "Join for 10 test USDC" (an unpriced `join_league`) for a wallet that can pay, or the step the
  * wallet is missing (connect, test USDC, devnet SOL). Closes with the start time on the chain clock, or when full.
  */
 export function JoinPanel({
@@ -47,7 +47,7 @@ export function JoinPanel({
 
   const slot = wallet.publicKey ? league.players.find((p) => p.owner.equals(wallet.publicKey!)) : undefined;
   const joined = !!slot || justJoined;
-  const buyIn = `${formatUsdc(league.buyIn)} mUSDC`;
+  const buyIn = `${formatUsdc(league.buyIn)} test USDC`;
   const closed = nowSecs >= league.startTs;
   const full = league.playerCount >= MAX_PLAYERS;
   const state = joinState({ connected: !!wallet.publicKey, joined, buyIn: league.buyIn, funds });

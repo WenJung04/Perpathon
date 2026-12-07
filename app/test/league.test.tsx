@@ -264,8 +264,8 @@ describe("league page: LIVE", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Sprint 0012");
     expect(screen.getByText("Live, checkpoint 3 of 4")).toBeInTheDocument();
     expect(screen.getByText(/10-minute stages\. At every checkpoint the bottom quarter is out\./)).toBeInTheDocument();
-    expect(dd("Buy-in")).toBe("10 mUSDC");
-    expect(dd("Pot")).toBe("240 mUSDC");
+    expect(dd("Buy-in")).toBe("10 test USDC");
+    expect(dd("Pot")).toBe("240 test USDC");
     expect(dd("Still racing")).toBe("16 of 24");
     expect(dd("Your bib")).toBe("008");
   });
@@ -567,7 +567,7 @@ describe("league page: REGISTRATION", () => {
   it("offers the join button to a wallet that can afford it", () => {
     h.wallet = { publicKey: Keypair.generate().publicKey, signTransaction: vi.fn() };
     render(<LeaguePage />);
-    expect(screen.getByRole("button", { name: "Join for 10 mUSDC" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Join for 10 test USDC" })).toBeEnabled();
   });
 
   it("shows Start the race only once the start time has passed on the chain clock", () => {
@@ -625,7 +625,7 @@ describe("JoinPanel", () => {
     h.sendTx.mockResolvedValue({ signature: "sig" });
     const p = base();
     render(<JoinPanel {...p} />);
-    fireEvent.click(screen.getByRole("button", { name: "Join for 10 mUSDC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Join for 10 test USDC" }));
     await waitFor(() => expect(h.sendTx).toHaveBeenCalledTimes(1));
     const ixs = h.sendTx.mock.calls[0][0] as TransactionInstruction[];
     expect(decode(ixs[0]).name).toBe("joinLeague");
@@ -639,9 +639,9 @@ describe("JoinPanel", () => {
     asWallet(null);
     h.sendTx.mockRejectedValue(new UserFacingError("rejected", "You cancelled the request in your wallet"));
     render(<JoinPanel {...base()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Join for 10 mUSDC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Join for 10 test USDC" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("You cancelled the request in your wallet");
-    expect(screen.getByRole("button", { name: "Join for 10 mUSDC" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Join for 10 test USDC" })).toBeEnabled();
   });
 
   it("says so when the runner is already in", () => {
@@ -716,7 +716,7 @@ describe("league page: FINISHED and CANCELLED", () => {
     render(<LeaguePage />);
     expect(screen.getByText("Cancelled")).toBeInTheDocument();
     expect(screen.getByText("This race was cancelled.")).toBeInTheDocument();
-    expect(screen.getByText("Claim your 10 mUSDC back.")).toBeInTheDocument();
+    expect(screen.getByText("Claim your 10 test USDC back.")).toBeInTheDocument();
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Trade" })).not.toBeInTheDocument();
   });
@@ -727,7 +727,7 @@ describe("league page: FINISHED and CANCELLED", () => {
     asWallet(league.players[1]);
     h.sendTx.mockResolvedValue({ signature: "sig" });
     render(<LeaguePage />);
-    fireEvent.click(screen.getByRole("button", { name: "Claim 10 mUSDC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Claim 10 test USDC" }));
     await waitFor(() => expect(h.sendTx).toHaveBeenCalledTimes(1));
     const ixs = h.sendTx.mock.calls[0][0] as TransactionInstruction[];
     expect(decode(ixs[0]).name).toBe("claim");
@@ -741,7 +741,7 @@ describe("league page: FINISHED and CANCELLED", () => {
     asWallet(league.players[1]);
     const { rerender } = render(<LeaguePage />);
     expect(screen.queryByRole("button", { name: /^Claim/ })).not.toBeInTheDocument();
-    expect(screen.getByText("You have already claimed your 10 mUSDC back.")).toBeInTheDocument();
+    expect(screen.getByText("You have already claimed your 10 test USDC back.")).toBeInTheDocument();
     asWallet(null); // a wallet that never joined
     rerender(<LeaguePage />);
     expect(screen.queryByRole("button", { name: /^Claim/ })).not.toBeInTheDocument();

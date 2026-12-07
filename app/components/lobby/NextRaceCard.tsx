@@ -12,7 +12,7 @@ import { SOL_FAUCET_URL } from "./GetStarted";
 
 export type JoinState = "connect" | "joined" | "checking" | "need-usdc" | "need-sol" | "ready";
 
-/** What the join button should be, from the wallet and what it holds. Order matters: no wallet, already in, no mUSDC, no SOL. */
+/** What the join button should be, from the wallet and what it holds. Order matters: no wallet, already in, no test USDC, no SOL. */
 export function joinState(args: { connected: boolean; joined: boolean; buyIn: bigint; funds: Funds }): JoinState {
   const { connected, joined, buyIn, funds } = args;
   if (!connected) return "connect";
@@ -91,7 +91,7 @@ export function NextRaceCard({
   const name = raceName(league);
   const status = raceStatus(league, nowSecs);
   const countdown = formatCountdown(status.secsToStart ?? 0);
-  const buyIn = `${formatUsdc(league.buyIn)} mUSDC`;
+  const buyIn = `${formatUsdc(league.buyIn)} test USDC`;
   const joined = hasJoined(league, wallet.publicKey) || justJoined === address.toBase58();
   const state = joinState({ connected: !!wallet.publicKey, joined, buyIn: league.buyIn, funds });
   const lowSol = funds.lamports !== null && funds.lamports < LOW_SOL_LAMPORTS;
