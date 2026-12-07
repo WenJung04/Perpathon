@@ -43,7 +43,7 @@ export function CancelledPanel({ address, league, onChanged }: { address: Public
   let action;
   if (!wallet.publicKey) {
     action = (
-      <button type="button" className={`${panelButton} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink`} onClick={() => setVisible(true)}>
+      <button type="button" className={`${panelButton} border border-rule bg-raised text-ink hover:bg-raised-hover hover:text-ink`} onClick={() => setVisible(true)}>
         Connect a wallet to claim
       </button>
     );

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The header reads the current path and routes to the faucet; neither exists outside the app router.
@@ -72,6 +72,19 @@ describe("SiteHeader", () => {
     renderHeader();
     expect(screen.queryByText(/play money/i)).toBeNull();
     expect(screen.queryByText(/^devnet/i)).toBeNull();
+  });
+
+  it("has a light / dark switch that says what a click gives, switches the page and remembers it", () => {
+    delete document.documentElement.dataset.theme;
+    localStorage.clear();
+    renderHeader();
+    const toggle = screen.getByRole("button", { name: "Switch to light mode" });
+    act(() => toggle.click());
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(localStorage.getItem("perpathon-theme")).toBe("light");
+    act(() => screen.getByRole("button", { name: "Switch to dark mode" }).click());
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(screen.getByRole("button", { name: "Switch to light mode" })).toBeInTheDocument();
   });
 
   it("has a Get test USDC button", async () => {

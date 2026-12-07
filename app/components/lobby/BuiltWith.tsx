@@ -7,8 +7,8 @@ type Item = {
   logo: string;
   /** The logo already contains the company's name, so no name is written beside it. */
   wordmark?: boolean;
-  /** The official file is black; show it white on the dark page. */
-  invert?: boolean;
+  /** The official file is white or black (the globals.css rules invert it where it would vanish); coloured files are left alone. */
+  tone?: "white" | "black";
   height: number;
 };
 
@@ -16,13 +16,13 @@ type Item = {
 export const BUILT_WITH: readonly Item[] = [
   { name: "Solana", href: "https://solana.com", logo: "/logos/solana.svg", height: 24 },
   { name: "Anchor", href: "https://www.anchor-lang.com", logo: "/logos/anchor.png", height: 26 },
-  { name: "Pyth", href: "https://pyth.network", logo: "/logos/pyth.svg", height: 26 },
+  { name: "Pyth", href: "https://pyth.network", logo: "/logos/pyth.svg", tone: "white", height: 26 },
   { name: "PREDICT pm-AMM", href: "https://predict-pm-amm.dev", logo: "/logos/predict.png", height: 26 },
-  { name: "Helius", href: "https://www.helius.dev", logo: "/logos/helius.svg", wordmark: true, height: 22 },
-  { name: "Vercel", href: "https://vercel.com", logo: "/logos/vercel.svg", height: 20 },
-  { name: "TradingView", href: "https://www.tradingview.com/lightweight-charts/", logo: "/logos/tradingview.svg", wordmark: true, invert: true, height: 20 },
+  { name: "Helius", href: "https://www.helius.dev", logo: "/logos/helius.svg", wordmark: true, tone: "white", height: 22 },
+  { name: "Vercel", href: "https://vercel.com", logo: "/logos/vercel.svg", tone: "white", height: 20 },
+  { name: "TradingView", href: "https://www.tradingview.com/lightweight-charts/", logo: "/logos/tradingview.svg", wordmark: true, tone: "black", height: 20 },
   { name: "Next.js", href: "https://nextjs.org", logo: "/logos/nextjs.svg", height: 26 },
-  { name: "Rust", href: "https://www.rust-lang.org", logo: "/logos/rust.svg", height: 28 },
+  { name: "Rust", href: "https://www.rust-lang.org", logo: "/logos/rust.svg", tone: "white", height: 28 },
 ];
 
 function Items({ copy }: { copy: boolean }) {
@@ -41,7 +41,8 @@ function Items({ copy }: { copy: boolean }) {
               src={item.logo}
               alt={item.name}
               height={item.height}
-              style={{ height: item.height, width: "auto", filter: item.invert ? "invert(1)" : undefined }}
+              data-tone={item.tone}
+              style={{ height: item.height, width: "auto" }}
             />
             {!item.wordmark && <span aria-hidden="true">{item.name}</span>}
           </a>

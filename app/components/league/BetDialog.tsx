@@ -147,7 +147,7 @@ export function BetDialog({
           disabled={!ready}
           aria-busy={busy !== null}
           className={`inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold disabled:opacity-60 ${
-            yes ? "bg-course text-onaccent hover:bg-finish" : "border border-rule bg-raised text-ink hover:bg-[#1f2535]"
+            yes ? "bg-course text-onaccent hover:bg-finish" : "border border-rule bg-raised text-ink hover:bg-raised-hover"
           }`}
           onClick={submit}
         >

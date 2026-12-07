@@ -16,7 +16,7 @@ import { useSend } from "./useSend";
 
 const bibOf = (index: number) => String(index + 1).padStart(3, "0");
 const solid = `${panelButton} bg-course text-onaccent hover:bg-finish hover:text-onaccent`;
-const dark = `${panelButton} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink`;
+const dark = `${panelButton} border border-rule bg-raised text-ink hover:bg-raised-hover hover:text-ink`;
 const quiet = `${panelButton} border border-rule bg-panel text-ink hover:bg-raised`;
 
 /** Why a runner has nothing to claim. */

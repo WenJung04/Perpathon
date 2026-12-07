@@ -8,6 +8,8 @@ import { DayStatsLine } from "@/components/market/DayStatsLine";
 import { formatPrice } from "@/lib/league";
 import { dayStats } from "@/lib/marketStats";
 import { liquidationPrice, type Marks } from "@/lib/race";
+import { useTheme } from "@/lib/hooks/useTheme";
+import { chartColors } from "@/lib/theme";
 
 type Lib = typeof import("lightweight-charts");
 
@@ -16,9 +18,6 @@ const RESOLUTIONS: { value: CandleResolution; label: string }[] = [
   { value: "5", label: "5m" },
   { value: "15", label: "15m" },
 ];
-
-const UP = "#6fcf97";
-const DOWN = "#ef7370";
 
 /** The candle the live price belongs to: the last one while its time is still running, else a new one opening at the last close. */
 export function withLivePrice(last: Candle, price: number, nowSecs: number, candleSecs: number): Candle {
@@ -73,18 +72,19 @@ export function PriceChart({
     import("lightweight-charts")
       .then((mod) => {
         if (disposed || !box.current) return;
+        const colors = chartColors();
         made = mod.createChart(box.current, {
           autoSize: true,
-          layout: { background: { type: mod.ColorType.Solid, color: "#0e121b" }, textColor: "#8f97ab", fontSize: 12 },
-          grid: { vertLines: { color: "#161c2a" }, horzLines: { color: "#161c2a" } },
+          layout: { background: { type: mod.ColorType.Solid, color: colors.background }, textColor: colors.text, fontSize: 12 },
+          grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
           rightPriceScale: { borderVisible: false },
           timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
         });
         series.current = made.addSeries(mod.CandlestickSeries, {
-          upColor: UP,
-          downColor: DOWN,
-          wickUpColor: UP,
-          wickDownColor: DOWN,
+          upColor: colors.up,
+          downColor: colors.down,
+          wickUpColor: colors.up,
+          wickDownColor: colors.down,
           borderVisible: false,
         });
         lib.current = mod;
@@ -100,6 +100,18 @@ export function PriceChart({
       lib.current = null;
     };
   }, []);
+
+  // Light or dark was switched: the canvas cannot read CSS variables, so hand it the new colours.
+  const theme = useTheme();
+  useEffect(() => {
+    if (!ready || !chart.current || !series.current || !lib.current) return;
+    const colors = chartColors();
+    chart.current.applyOptions({
+      layout: { background: { type: lib.current.ColorType.Solid, color: colors.background }, textColor: colors.text },
+      grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
+    });
+    series.current.applyOptions({ upColor: colors.up, downColor: colors.down, wickUpColor: colors.up, wickDownColor: colors.down });
+  }, [ready, theme]);
 
   // A new market or candle size: the chart still holds the old candles, and the new market's live price must not be painted
   // on them (a BTC price on SOL candles squashes the whole chart for a second). Empty it at once; the history fills it again.
@@ -147,17 +159,18 @@ export function PriceChart({
     const mod = lib.current;
     if (!ready || !s || !mod) return;
     const made: IPriceLine[] = [];
+    const colors = chartColors();
     if (entry !== null) {
-      made.push(s.createPriceLine({ price: entry, color: "#d4b062", lineWidth: 1, lineStyle: mod.LineStyle.Dashed, axisLabelVisible: true, title: "Entry" }));
+      made.push(s.createPriceLine({ price: entry, color: colors.entry, lineWidth: 1, lineStyle: mod.LineStyle.Dashed, axisLabelVisible: true, title: "Entry" }));
     }
     if (liquidationCents !== null) {
-      made.push(s.createPriceLine({ price: liquidationCents / 100, color: DOWN, lineWidth: 1, lineStyle: mod.LineStyle.Dashed, axisLabelVisible: true, title: "Liquidation" }));
+      made.push(s.createPriceLine({ price: liquidationCents / 100, color: colors.down, lineWidth: 1, lineStyle: mod.LineStyle.Dashed, axisLabelVisible: true, title: "Liquidation" }));
     }
     lines.current = made;
     return () => {
       for (const line of made) s.removePriceLine(line);
     };
-  }, [ready, entry, liquidationCents]);
+  }, [ready, entry, liquidationCents, theme]);
 
   const price = prices?.[market];
   const stats = day ? dayStats(day, price, Math.floor(Date.now() / 1000)) : null;

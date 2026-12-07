@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { MarketStrip } from "./market/MarketStrip";
+import { ThemeToggle } from "./ThemeToggle";
 import { WalletButton } from "./WalletButton";
 
 type NavItem = { label: string; href: string; section: (pathname: string) => "exact" | "within" | null };
@@ -21,7 +22,7 @@ const NAV: NavItem[] = [
 export const GET_STARTED_HREF = "/#get-started";
 
 /**
- * The midnight bar: wordmark, Races / Stats (current item underlined in gold), "Get test USDC" and the wallet button,
+ * The midnight bar: wordmark, Races / Stats (current item underlined in gold), the light / dark switch, "Get test USDC" and the wallet button,
  * and under them the live market strip. Matches the header of the canvas mockups.
  */
 export function SiteHeader() {
@@ -56,9 +57,10 @@ export function SiteHeader() {
             );
           })}
         </nav>
+        <ThemeToggle />
         <button
           type="button"
-          className="inline-flex min-h-11 items-center rounded-full border border-rule bg-transparent px-3.5 text-sm font-semibold text-ink hover:bg-white/10"
+          className="inline-flex min-h-11 items-center rounded-full border border-rule bg-transparent px-3.5 text-sm font-semibold text-ink hover:bg-[var(--hover-wash)]"
           onClick={() => router.push(GET_STARTED_HREF)}
         >
           Get test USDC

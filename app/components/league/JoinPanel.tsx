@@ -17,7 +17,7 @@ import { BUSY_LABEL, type Busy } from "./busy";
 export const panelButton =
   "inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold no-underline disabled:opacity-60";
 const primary = `${panelButton} bg-course text-onaccent hover:bg-finish hover:text-onaccent`;
-const dark = `${panelButton} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink`;
+const dark = `${panelButton} border border-rule bg-raised text-ink hover:bg-raised-hover hover:text-ink`;
 
 /**
  * The registration card: "Join for 10 test USDC" (an unpriced `join_league`) for a wallet that can pay, or the step the

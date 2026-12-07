@@ -26,6 +26,53 @@
   --color-rule: #2f3850; /* input and quiet-button borders */
   --color-mist: #c4cadb; /* links on the header */
   --color-rail: #3a4260; /* outline buttons on the header */
+  --color-raised-hover: #1f2535; /* a quiet button under the pointer */
+  --color-long-hover: #8adcab; /* the green fill under the pointer */
+  --color-short-hover: #f48a87; /* the red fill under the pointer */
+}
+
+/* Non-token colours the themes also change: the page glows, the modal scrim and the deep shadow. */
+:root {
+  --glow-gold: rgba(212, 176, 98, 0.1);
+  --glow-blue: rgba(60, 90, 170, 0.14);
+  --scrim: rgba(3, 5, 10, 0.78);
+  --shadow-deep: rgba(0, 0, 0, 0.6);
+  --hover-wash: rgba(255, 255, 255, 0.1);
+  --chart-grid: #161c2a;
+}
+
+/*
+ * Light theme: the same design on white. The cool navy-blue family of the dark theme turned inside out (near-white ground,
+ * white cards, the dark theme's panel colour as the text), with the gold darkened so it reads as text and as a fill under
+ * white text. Dark is the default; <html data-theme="light"> switches (see lib/theme.ts). test/theme.test.ts computes the
+ * contrast of every text pair in both themes, so change a value here and that test tells you if it got hard to read.
+ */
+html[data-theme="light"] {
+  color-scheme: light;
+  --color-ink: #0e121b;
+  --color-course: #8a6410;
+  --color-finish: #6f500c;
+  --color-ground: #f3f5f9;
+  --color-panel: #ffffff;
+  --color-raised: #e8ecf4;
+  --color-onaccent: #ffffff;
+  --color-long: #17703f;
+  --color-short: #b8322d;
+  --color-muted: #5b6480;
+  --color-body: #394159;
+  --color-line: #e0e5ef;
+  --color-rule: #c7cedd;
+  --color-mist: #394159;
+  --color-rail: #aeb7cb;
+  --color-raised-hover: #dce2ee;
+  --color-long-hover: #12592f;
+  --color-short-hover: #96231f;
+  --glow-gold: rgba(138, 100, 16, 0.07);
+  --glow-blue: rgba(60, 90, 170, 0.08);
+  --scrim: rgba(14, 18, 27, 0.5);
+  --shadow-deep: rgba(14, 18, 27, 0.22);
+  --hover-wash: rgba(14, 18, 27, 0.06);
+  --chart-grid: #e8ecf4;
 }
 
 @theme inline {
@@ -48,8 +95,8 @@
 
   body {
     background:
-      radial-gradient(900px 520px at 12% -6%, rgba(212, 176, 98, 0.1), transparent 70%),
-      radial-gradient(1000px 640px at 100% 8%, rgba(60, 90, 170, 0.14), transparent 70%),
+      radial-gradient(900px 520px at 12% -6%, var(--glow-gold), transparent 70%),
+      radial-gradient(1000px 640px at 100% 8%, var(--glow-blue), transparent 70%),
       var(--color-ground);
     background-attachment: fixed;
     color: var(--color-ink);
@@ -139,7 +186,7 @@
   z-index: 1040;
   overflow-y: auto;
   opacity: 0;
-  background: rgba(3, 5, 10, 0.78);
+  background: var(--scrim);
   backdrop-filter: blur(6px);
   transition: opacity linear 150ms;
 }
@@ -181,7 +228,7 @@
   border: 1px solid var(--color-rule);
   border-radius: 20px;
   background: var(--color-panel);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 30px 80px var(--shadow-deep);
   color: var(--color-ink);
   font-family: var(--font-sans);
 }
@@ -457,4 +504,13 @@
   .built-list[aria-hidden="true"] {
     display: none;
   }
+}
+
+/* "Built with" logos: the official files are white, black or coloured. Each is shown readable on the current theme. */
+html[data-theme="light"] .built-item img[data-tone="white"] {
+  filter: invert(1);
+}
+
+html:not([data-theme="light"]) .built-item img[data-tone="black"] {
+  filter: invert(1);
 }

@@ -32,7 +32,7 @@ const BUSY_LABEL: Record<TxStatus | "preparing", string> = {
 };
 
 const wide = "inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold no-underline";
-const dark = `${wide} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink disabled:opacity-60`;
+const dark = `${wide} border border-rule bg-raised text-ink hover:bg-raised-hover hover:text-ink disabled:opacity-60`;
 const outlined = `${wide} border border-rule bg-panel text-ink hover:bg-raised hover:text-ink`;
 /** The card's two button styles, for the spotlight card beside it. */
 export { dark as cardDark, outlined as cardOutlined };

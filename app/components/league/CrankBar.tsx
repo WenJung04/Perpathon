@@ -13,7 +13,7 @@ import { CRANK_MAX_AGE_US, sendPriced, sendTx, toUserFacing } from "@/lib/tx";
 import { BUSY_LABEL, type Busy } from "./busy";
 
 const action = "inline-flex min-h-11 items-center justify-center rounded-full px-4 py-2.5 font-bold disabled:opacity-60";
-const solid = `${action} border border-rule bg-raised text-ink hover:bg-[#1f2535]`;
+const solid = `${action} border border-rule bg-raised text-ink hover:bg-raised-hover`;
 
 type Crank = "start" | "checkpoint" | `liquidate:${number}`;
 
