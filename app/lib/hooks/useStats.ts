@@ -1,6 +1,6 @@
 "use client";
 
-import { fetchAllLeagues } from "@perpathon/client";
+import { fetchAllLeagues, onOfficialMint } from "@perpathon/client";
 import { aggregateStats, marketRefsToRead, readMarketResults, type Stats } from "@/lib/stats";
 import { usePoll } from "./usePoll";
 import { useProgram } from "./useProgram";
@@ -17,7 +17,7 @@ export function useStats(): { stats: Stats | null; loading: boolean; error: Erro
   const { data, loading, error } = usePoll(
     "stats",
     async () => {
-      const leagues = await fetchAllLeagues(program);
+      const leagues = onOfficialMint(await fetchAllLeagues(program));
       const results = await readMarketResults(program.provider.connection, marketRefsToRead(leagues));
       return aggregateStats(leagues, results);
     },

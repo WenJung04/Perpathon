@@ -11,7 +11,7 @@ import {
 import { Keypair, PublicKey, type Connection, type Transaction, type VersionedTransaction } from "@solana/web3.js";
 import perpathonIdl from "./idl/perpathon.json" with { type: "json" };
 import type { Perpathon } from "./idl/perpathon.ts";
-import { ataOf, PROGRAM_ID } from "./pda.ts";
+import { ataOf, MINT, PROGRAM_ID } from "./pda.ts";
 import {
   LEAGUE_STATUS,
   MARKETS,
@@ -144,6 +144,14 @@ export async function fetchAllLeagues(program: Reader): Promise<{ address: Publi
     filters: [{ memcmp: { offset: 0, bytes: utils.bytes.bs58.encode(discriminator) } }],
   });
   return accounts.map(({ pubkey, account }) => ({ address: pubkey, league: decodeLeague(account.data) }));
+}
+
+/**
+ * The leagues whose buy-in is the official mUSDC. `create_league` accepts any mint, so anyone can make a league on a token
+ * of their own with any pot; a page that lists races must not show it beside the real ones (joining it fails anyway).
+ */
+export function onOfficialMint<T extends { league: Pick<LeagueView, "mint"> }>(entries: T[]): T[] {
+  return entries.filter((entry) => entry.league.mint.equals(MINT));
 }
 
 // ---------------------------------------------------------------------------

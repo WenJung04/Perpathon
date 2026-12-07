@@ -1,4 +1,4 @@
-import { PROGRAM_ID, type LeagueView, type ProUpdate } from "@perpathon/client";
+import { MINT, PROGRAM_ID, type LeagueView, type ProUpdate } from "@perpathon/client";
 import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -324,7 +324,7 @@ describe("usePrices", () => {
 });
 
 describe("useLeague and useLeagues", () => {
-  const league = { status: "LIVE", players: [], playerCount: 0 } as unknown as LeagueView;
+  const league = { status: "LIVE", players: [], playerCount: 0, mint: MINT } as unknown as LeagueView;
   const address = Keypair.generate().publicKey;
 
   it("polls the league every 2 s with marks and the chain's time", async () => {
@@ -379,11 +379,23 @@ describe("useLeague and useLeagues", () => {
     h.fetchAllLeagues.mockResolvedValue(entries);
     const { result, unmount } = renderHook(() => useLeagues());
     await flush();
-    expect(result.current.leagues).toBe(entries);
+    expect(result.current.leagues).toEqual(entries);
     await advance(5_000);
     expect(h.fetchAllLeagues).toHaveBeenCalledTimes(2);
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("useLeagues and a league on another token", () => {
+  it("leaves out a league whose buy-in is not the official mUSDC: anyone can make one with any pot", async () => {
+    const real = { address: Keypair.generate().publicKey, league: { status: "LIVE", players: [], playerCount: 0, mint: MINT } as unknown as LeagueView };
+    const fake = { address: Keypair.generate().publicKey, league: { status: "LIVE", players: [], playerCount: 0, mint: Keypair.generate().publicKey } as unknown as LeagueView };
+    h.fetchAllLeagues.mockResolvedValue([fake, real]);
+    const { result, unmount } = renderHook(() => useLeagues());
+    await flush();
+    expect(result.current.leagues).toEqual([real]);
+    unmount();
   });
 });
 

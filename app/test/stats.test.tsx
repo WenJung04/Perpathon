@@ -162,3 +162,23 @@ describe("the stats page", () => {
     expect(h.fetchAllLeagues).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("the stats page and a league on another token", () => {
+  it("counts only the races played on the official mUSDC", async () => {
+    const { entries, accounts } = await world();
+    const fake: Entry = {
+      address: Keypair.generate().publicKey,
+      league: { ...leagueView({ leagueId: 99n, startTs: 1_800_000_000, tradeCount: 5_000n, volumeNotional: 9_000_000_000_000_000n }, []), mint: Keypair.generate().publicKey },
+    };
+    vi.setSystemTime(new Date(1_800_010_000_000));
+    h.fetchAllLeagues.mockResolvedValue([fake, ...entries]);
+    h.getMultipleAccountsInfo.mockImplementation(async (keys: PublicKey[]) =>
+      keys.map((k) => (accounts.has(k.toBase58()) ? { data: accounts.get(k.toBase58()), executable: false, lamports: 1, owner: Keypair.generate().publicKey } : null)),
+    );
+    render(<StatsPage />);
+    await settle();
+    // The bogus league made 5,000 trades with a huge volume: none of it may reach the totals.
+    expect(document.body.textContent).not.toMatch(/5,000/);
+    expect(document.body.textContent).not.toMatch(/9,000,000/);
+  });
+});

@@ -142,7 +142,7 @@ export const leagueView = (over: Partial<LeagueView> = {}, slots: Partial<SlotVi
   );
   return {
     creator: Keypair.generate().publicKey,
-    mint: Keypair.generate().publicKey,
+    mint: MINT,
     leagueId: 1n,
     buyIn: 10_000_000n,
     pot: 40_000_000n,

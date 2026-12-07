@@ -17,6 +17,7 @@ import {
   marketAuthorityPda,
   MARKETS,
   MINT,
+  onOfficialMint,
   PM_AMM_PROGRAM_ID,
   pmAmmMarketAccounts,
   PRO_ACCOUNTS,
@@ -269,5 +270,17 @@ describe("tokens and formatting", () => {
     } as unknown as Connection;
     expect(await usdcBalance(connection, owner)).toBe(12_345_678n);
     expect(await usdcBalance(connection, Keypair.generate().publicKey)).toBe(0n);
+  });
+
+  it("onOfficialMint keeps only the leagues whose buy-in is the official mUSDC", () => {
+    // create_league takes any mint, so anyone can make a league on a token of their own with any pot: it must not
+    // show up beside the real races.
+    const entry = (mint: PublicKey) => ({ address: Keypair.generate().publicKey, league: { mint } as LeagueView });
+    const real = entry(MINT);
+    const fake = entry(Keypair.generate().publicKey);
+    const again = entry(MINT);
+    expect(onOfficialMint([real, fake, again])).toEqual([real, again]);
+    expect(onOfficialMint([fake])).toEqual([]);
+    expect(onOfficialMint([])).toEqual([]);
   });
 });

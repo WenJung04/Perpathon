@@ -1,5 +1,5 @@
 import { BorshInstructionCoder, convertIdlToCamelCase, type Idl } from "@anchor-lang/core";
-import { leaguePda, PERPATHON_IDL, type LeagueView, type SlotView } from "@perpathon/client";
+import { leaguePda, MINT, PERPATHON_IDL, type LeagueView, type SlotView } from "@perpathon/client";
 import { Keypair, type PublicKey } from "@solana/web3.js";
 import { Buffer } from "node:buffer";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -93,7 +93,7 @@ function league(over: Partial<LeagueView> & { id: bigint }): { address: PublicKe
   const players = rest.players ?? [];
   const value: LeagueView = {
     creator: Keypair.generate().publicKey,
-    mint: Keypair.generate().publicKey,
+    mint: MINT,
     leagueId: id,
     buyIn: 10_000_000n,
     pot: BigInt(players.length) * 10_000_000n,
