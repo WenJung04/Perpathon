@@ -1,10 +1,11 @@
 import { PublicKey } from "@solana/web3.js";
 import { recordFaucetRequest, type FaucetOutcome } from "@/lib/server/metrics";
+import { clientIp, createRateLimiter } from "@/lib/server/rate-limit";
 
 // POST /api/faucet { wallet }  ->  { ok, amount?, error? }: asks the PREDICT devnet faucet for mUSDC.
 //   200  { ok: true, amount? }
 //   400  { ok: false, error }   not a wallet address, or the faucet turned the request down
-//   429  { ok: false, error }   the faucet's own limit (about one request per wallet per hour)
+//   429  { ok: false, error }   this site's limit for one address (6 a minute), or the faucet's own (about one request per wallet per hour)
 //   502  { ok: false, error }   the faucet is down or answered nonsense
 //   504  { ok: false, error }   the faucet did not answer within 10 s
 
@@ -18,9 +19,12 @@ const MAX_ERROR_CHARS = 200;
 
 const INVALID = "That is not a valid wallet address";
 
-function reply(outcome: FaucetOutcome, status: number, body: { ok: boolean; amount?: number; error?: string }): Response {
+/** Without it any script could send this server's address to the faucet with a new wallet each time. Per server instance: it blunts abuse, it is not a security boundary. */
+const perAddress = createRateLimiter({ limit: 6, windowMs: 60_000 });
+
+function reply(outcome: FaucetOutcome, status: number, body: { ok: boolean; amount?: number; error?: string }, extra: Record<string, string> = {}): Response {
   recordFaucetRequest(outcome);
-  return Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  return Response.json(body, { status, headers: { "cache-control": "no-store", ...extra } });
 }
 
 /** A base58 public key that is a point on the curve: something that can hold a wallet's keys. Null otherwise. */
@@ -48,6 +52,10 @@ async function readWallet(request: Request): Promise<PublicKey | null> {
 export async function POST(request: Request): Promise<Response> {
   const wallet = await readWallet(request);
   if (!wallet) return reply("invalid", 400, { ok: false, error: INVALID });
+  const turn = perAddress.check(clientIp(request));
+  if (!turn.allowed) {
+    return reply("limited", 429, { ok: false, error: "Too many requests, try again in a minute" }, { "retry-after": String(turn.retryAfterSecs) });
+  }
 
   let upstream: Response;
   try {

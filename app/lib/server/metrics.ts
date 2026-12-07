@@ -5,7 +5,7 @@ import { metric } from "@vercel/functions";
 // outcome only. Never an IP, a wallet or anything else that grows with the number of users.
 
 export type PriceOutcome = "ok" | "cached" | "error" | "limited";
-export type FaucetOutcome = "ok" | "invalid" | "refused" | "timeout" | "error";
+export type FaucetOutcome = "ok" | "invalid" | "refused" | "timeout" | "error" | "limited";
 export type RpcOutcome = "ok" | "rejected" | "limited" | "upstream_error" | "timeout";
 
 /** `metric()` is synchronous and cheap, but telemetry must never be the reason a request fails. */

@@ -17,10 +17,10 @@ let metricMock: ReturnType<typeof vi.fn>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let errorLog: ReturnType<typeof vi.spyOn>;
 
-function post(body: unknown, raw = false): Request {
+function post(body: unknown, raw = false, ip?: string): Request {
   return new Request("http://localhost/api/faucet", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(ip ? { "x-real-ip": ip } : {}) },
     body: raw ? (body as string) : JSON.stringify(body),
   });
 }
@@ -42,6 +42,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   delete process.env.PYTH_API_KEY;
+});
+
+describe("POST /api/faucet: one address cannot hammer the faucet through this site", () => {
+  const wallet = () => ({ wallet: Keypair.generate().publicKey.toBase58() });
+
+  it("answers 429 with a retry-after, without calling the faucet, once an address has asked too often", async () => {
+    let status = 0;
+    let sent = 0;
+    for (let i = 0; i < 12 && status !== 429; i++) {
+      const response = await route.POST(post(wallet(), false, "203.0.113.7"));
+      status = response.status;
+      if (status === 429) {
+        expect(Number(response.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+        expect(await response.json()).toEqual({ ok: false, error: "Too many requests, try again in a minute" });
+      } else sent += 1;
+    }
+    expect(status, "it never limited").toBe(429);
+    expect(sent, "the limit is generous enough for a person").toBeGreaterThanOrEqual(3);
+    expect(fetchMock).toHaveBeenCalledTimes(sent);
+    expect(outcomes().at(-1)).toEqual({ value: 1, tags: { outcome: "limited" } });
+  });
+
+  it("limits each address on its own", async () => {
+    for (let i = 0; i < 12; i++) await route.POST(post(wallet(), false, "203.0.113.7"));
+    const other = await route.POST(post(wallet(), false, "198.51.100.9"));
+    expect(other.status).toBe(200);
+  });
+
+  it("does not count a request that was not a wallet at all", async () => {
+    for (let i = 0; i < 12; i++) expect((await route.POST(post({ wallet: "nope" }, false, "203.0.113.7"))).status).toBe(400);
+    expect((await route.POST(post(wallet(), false, "203.0.113.7"))).status).toBe(200);
+  });
 });
 
 describe("POST /api/faucet", () => {
