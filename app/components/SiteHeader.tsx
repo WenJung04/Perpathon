@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { DevnetPill } from "./DevnetPill";
 import { MarketStrip } from "./market/MarketStrip";
 import { WalletButton } from "./WalletButton";
 
@@ -22,8 +21,8 @@ const NAV: NavItem[] = [
 export const GET_STARTED_HREF = "/#get-started";
 
 /**
- * The midnight bar: wordmark, Races / Stats (current item underlined in gold), the devnet pill,
- * "Get test USDC" and the wallet button, and under them the live market strip. Matches the header of the canvas mockups.
+ * The midnight bar: wordmark, Races / Stats (current item underlined in gold), "Get test USDC" and the wallet button,
+ * and under them the live market strip. Matches the header of the canvas mockups.
  */
 export function SiteHeader() {
   const pathname = usePathname() ?? "/";
@@ -57,7 +56,6 @@ export function SiteHeader() {
             );
           })}
         </nav>
-        <DevnetPill />
         <button
           type="button"
           className="inline-flex min-h-11 items-center rounded-full border border-rule bg-transparent px-3.5 text-sm font-semibold text-ink hover:bg-white/10"

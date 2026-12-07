@@ -68,10 +68,10 @@ describe("SiteHeader", () => {
     expect(screen.getByRole("link", { name: "Stats" })).not.toHaveAttribute("aria-current");
   });
 
-  it("shows the devnet pill", () => {
+  it("has no devnet pill: the header carries the nav, the faucet button and the wallet only", () => {
     renderHeader();
-    const pill = screen.getByText("Devnet, play money");
-    expect(pill).toHaveClass("border-rule", "text-body");
+    expect(screen.queryByText(/play money/i)).toBeNull();
+    expect(screen.queryByText(/^devnet/i)).toBeNull();
   });
 
   it("has a Get test USDC button", async () => {
