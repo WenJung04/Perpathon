@@ -47,8 +47,8 @@ function visibleLines(): [string, string][] {
 }
 
 describe("the token's name", () => {
-  it("is 'test USDC' wherever a visitor reads it, never 'mUSDC'", () => {
-    const offenders = visibleLines().filter(([, line]) => /\bmUSDC\b/.test(line));
+  it("is 'mUSDC' wherever a visitor reads it (the name the judges know from PREDICT), never 'test USDC'", () => {
+    const offenders = visibleLines().filter(([, line]) => /\btest\s+m?USDC\b/i.test(line));
     expect(offenders).toEqual([]);
   });
 });

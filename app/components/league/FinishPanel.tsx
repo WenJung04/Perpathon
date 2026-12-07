@@ -27,7 +27,7 @@ function nothingText(slot: SlotView): string {
 }
 
 /**
- * The finish card (FINISHED races only): what each survivor is paid, "Claim N test USDC" for the connected wallet's own payout
+ * The finish card (FINISHED races only): what each survivor is paid, "Claim N mUSDC" for the connected wallet's own payout
  * (a survivor's, or an equal share when nobody survived), "Claim winnings" for a spectator who holds the winning side of a
  * settled market, and, for the league's creator, "Claim fee" and "Sweep". Each button shows only to the wallet it is for,
  * and each sends the client package's builder for it.
@@ -77,7 +77,7 @@ export function FinishPanel({ address, league, me, onChanged, funds }: FinishSlo
       </button>
     );
   } else if (me && owed > 0n && claimed) {
-    yours = <p className="m-0 font-semibold text-long">You claimed your {formatUsdc(owed)} test USDC.</p>;
+    yours = <p className="m-0 font-semibold text-long">You claimed your {formatUsdc(owed)} mUSDC.</p>;
   } else if (me && owed > 0n) {
     yours = (
       <>
@@ -88,7 +88,7 @@ export function FinishPanel({ address, league, me, onChanged, funds }: FinishSlo
           className={solid}
           onClick={() => act("claim", () => [claimIx({ player: wallet, league: address })])}
         >
-          {label("claim", `Claim ${formatUsdc(owed)} test USDC`)}
+          {label("claim", `Claim ${formatUsdc(owed)} mUSDC`)}
         </button>
         {failed("claim")}
       </>
@@ -110,9 +110,9 @@ export function FinishPanel({ address, league, me, onChanged, funds }: FinishSlo
       </h2>
       <p className="mb-4 mt-0 text-body">
         {equal
-          ? `Nobody survived, so the ${formatUsdc(pool)} test USDC is shared equally between all ${league.playerCount} runners.`
-          : `${payouts.length} ${payouts.length === 1 ? "runner" : "runners"} survived and share ${formatUsdc(pool)} test USDC by final chips.`}
-        {fee > 0n && ` The host's fee is ${formatUsdc(fee)} test USDC of the ${formatUsdc(league.pot)} test USDC pot.`}
+          ? `Nobody survived, so the ${formatUsdc(pool)} mUSDC is shared equally between all ${league.playerCount} runners.`
+          : `${payouts.length} ${payouts.length === 1 ? "runner" : "runners"} survived and share ${formatUsdc(pool)} mUSDC by final chips.`}
+        {fee > 0n && ` The host's fee is ${formatUsdc(fee)} mUSDC of the ${formatUsdc(league.pot)} mUSDC pot.`}
       </p>
 
       {yours && <div className="mb-4">{yours}</div>}
@@ -129,7 +129,7 @@ export function FinishPanel({ address, league, me, onChanged, funds }: FinishSlo
                   {me && me.index === slot.index ? " (you)" : ""}
                   <span className="block text-[13px] text-muted">{formatChips(Number(slot.finalEquity) / 1e6)} chips</span>
                 </span>
-                <span className="num text-right font-semibold text-long">{formatUsdc(amount)} test USDC</span>
+                <span className="num text-right font-semibold text-long">{formatUsdc(amount)} mUSDC</span>
               </li>
             ))}
           </ol>
@@ -180,10 +180,10 @@ export function FinishPanel({ address, league, me, onChanged, funds }: FinishSlo
               {fee === 0n ? (
                 <p className="m-0 text-body">This race has no host fee.</p>
               ) : feeClaimed ? (
-                <p className="m-0 font-semibold text-long">You claimed the host fee of {formatUsdc(fee)} test USDC.</p>
+                <p className="m-0 font-semibold text-long">You claimed the host fee of {formatUsdc(fee)} mUSDC.</p>
               ) : (
                 <>
-                  <p className="num m-0 mb-1.5 text-sm">Host fee: {formatUsdc(fee)} test USDC</p>
+                  <p className="num m-0 mb-1.5 text-sm">Host fee: {formatUsdc(fee)} mUSDC</p>
                   <button
                     type="button"
                     disabled={send.busy !== null}
@@ -207,7 +207,7 @@ export function FinishPanel({ address, league, me, onChanged, funds }: FinishSlo
               ) : (
                 <>
                   <p className="num m-0 mb-1.5 text-sm">
-                    Market fees: {formatUsdc(fees.usdc)} test USDC and {formatSol(fees.lamports)} SOL
+                    Market fees: {formatUsdc(fees.usdc)} mUSDC and {formatSol(fees.lamports)} SOL
                   </p>
                   <button
                     type="button"

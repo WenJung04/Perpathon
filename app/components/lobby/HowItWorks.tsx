@@ -1,5 +1,5 @@
 const STEPS = [
-  { n: "1", title: "Buy in", body: "Pay 10 test USDC and get 10,000 chips, the same stack as everyone else." },
+  { n: "1", title: "Buy in", body: "Pay 10 mUSDC and get 10,000 chips, the same stack as everyone else." },
   { n: "2", title: "Trade", body: "Go long or short on SOL, BTC or ETH. Trade at least 10,000 chips in every stage, or you are cut first." },
   { n: "3", title: "Make the cut", body: "At each checkpoint the idle runners go first, then the bottom quarter. Getting liquidated also puts you out." },
   { n: "4", title: "Split the pot", body: "After the last checkpoint, everyone still racing shares the pot by final chips." },

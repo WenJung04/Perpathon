@@ -12,7 +12,7 @@ import { sendTx, toUserFacing } from "@/lib/tx";
 import { BUSY_LABEL, type Busy } from "./busy";
 
 /**
- * "Buy yes" / "Buy no" on one runner's market: an amount in test USDC, what it buys (the client's estimate of the program's
+ * "Buy yes" / "Buy no" on one runner's market: an amount in mUSDC, what it buys (the client's estimate of the program's
  * swap) and the least the swap may give before it is refused. It sends the pm-AMM swap (`swapIxs`: the four idempotent
  * account creations, then the swap) with a compute-unit limit first, signed by the wallet; no price update is involved.
  */
@@ -55,7 +55,7 @@ export function BetDialog({
   const tooPoor = amount !== null && funds.usdc !== null && amount > funds.usdc;
 
   let message: string | null = parsed.ok ? null : parsed.message;
-  if (amount !== null && tooPoor) message = `That is more than the ${formatUsdc(funds.usdc!)} test USDC you have.`;
+  if (amount !== null && tooPoor) message = `That is more than the ${formatUsdc(funds.usdc!)} mUSDC you have.`;
   else if (amount !== null && !quote) {
     message = poolPhase(pool, nowSecs) === "open" ? "That is more than this market can take right now, try less" : "Betting on this market has closed";
   }
@@ -91,11 +91,11 @@ export function BetDialog({
   return (
     <Modal title={`Buy ${word} on ${bib}`} onClose={onClose} dismissible={busy === null}>
       <p className="mb-4 mt-0 text-body">
-        Will <strong className="text-ink">{runner}</strong> survive to the finish? Each {yes ? "YES" : "NO"} token pays 1 test USDC if{" "}
+        Will <strong className="text-ink">{runner}</strong> survive to the finish? Each {yes ? "YES" : "NO"} token pays 1 mUSDC if{" "}
         {yes ? "they do" : "they do not"}, and nothing if {yes ? "they do not" : "they do"}.
       </p>
       <label htmlFor={ids.amount} className="mb-1.5 block text-[13px] font-semibold">
-        Amount in test USDC
+        Amount in mUSDC
       </label>
       <input
         id={ids.amount}
@@ -115,23 +115,23 @@ export function BetDialog({
           {tooPoor && (
             <>
               {" "}
-              <a href={GET_STARTED_HREF}>Get test USDC</a>
+              <a href={GET_STARTED_HREF}>Get mUSDC</a>
             </>
           )}
         </p>
       ) : (
         <p id={ids.hint} className="mb-0 mt-1.5 text-[13px] text-muted">
-          {funds.usdc !== null ? `You have ${formatUsdc(funds.usdc)} test USDC. ` : ""}pm-AMM takes a {Number(SWAP_FEE_BPS) / 100}% fee.
+          {funds.usdc !== null ? `You have ${formatUsdc(funds.usdc)} mUSDC. ` : ""}pm-AMM takes a {Number(SWAP_FEE_BPS) / 100}% fee.
         </p>
       )}
       <div role="group" aria-label="Bet preview">
         <dl className="num my-3.5 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-sm">
           <dt className="text-muted">Fee ({Number(SWAP_FEE_BPS) / 100}%)</dt>
-          <dd className="m-0 text-right font-semibold">{quote ? `${formatApprox(quote.fee)} test USDC` : "–"}</dd>
+          <dd className="m-0 text-right font-semibold">{quote ? `${formatApprox(quote.fee)} mUSDC` : "–"}</dd>
           <dt className="text-muted">You get about</dt>
           <dd className={`m-0 text-right font-semibold ${sideTone}`}>{quote ? `${formatApprox(quote.output)} ${yes ? "YES" : "NO"}` : "–"}</dd>
           <dt className="text-muted">Pays out if you are right</dt>
-          <dd className="m-0 text-right font-semibold">{quote ? `${formatApprox(quote.output)} test USDC` : "–"}</dd>
+          <dd className="m-0 text-right font-semibold">{quote ? `${formatApprox(quote.output)} mUSDC` : "–"}</dd>
           <dt className="text-muted">Yes price after</dt>
           <dd className="m-0 text-right font-semibold">{quote ? centsLabel(quote.priceAfter) : "–"}</dd>
           <dt className="text-muted">Least you accept</dt>

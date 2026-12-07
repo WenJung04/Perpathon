@@ -87,9 +87,9 @@ describe("SiteHeader", () => {
     expect(screen.getByRole("button", { name: "Switch to light mode" })).toBeInTheDocument();
   });
 
-  it("has a Get test USDC button", async () => {
+  it("has a Get mUSDC button", async () => {
     renderHeader();
-    const button = screen.getByRole("button", { name: "Get test USDC" });
+    const button = screen.getByRole("button", { name: "Get mUSDC" });
     expect(button).toHaveAttribute("type", "button");
     button.click();
     expect(nav.push).toHaveBeenCalledWith("/#get-started");

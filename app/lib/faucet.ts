@@ -1,4 +1,4 @@
-// The browser side of POST /api/faucet (app/api/faucet/route.ts): test mUSDC for a wallet.
+// The browser side of POST /api/faucet (app/api/faucet/route.ts): mUSDC for a wallet.
 
 /** A refusal or failure whose message is fit to show as is (the route sanitises what the upstream faucet said). */
 export class FaucetError extends Error {
@@ -11,7 +11,7 @@ export class FaucetError extends Error {
 export const FAUCET_UNREACHABLE = "Could not reach the faucet, try again";
 const FAUCET_FAILED = "The faucet said no";
 
-/** Asks the faucet for test USDC for `wallet` (base58). Resolves when it paid out; throws a `FaucetError` otherwise. */
+/** Asks the faucet for mUSDC for `wallet` (base58). Resolves when it paid out; throws a `FaucetError` otherwise. */
 export async function requestTestUsdc(wallet: string, fetchImpl: typeof fetch = fetch): Promise<void> {
   let response: Response;
   try {
