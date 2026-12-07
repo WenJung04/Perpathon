@@ -6,6 +6,8 @@
 // program's: see programs/perpathon/src/instructions/*.rs.
 import {
   claimCreatorFeeIx,
+  claimLpResidualsIx,
+  claimWinningsIx,
   computeLimitIx,
   createSpectatorMarketIx,
   depositLiquidityIx,
@@ -18,6 +20,7 @@ import {
   PM_AMM_CU_LIMIT,
   PM_AMM_PROTOCOL_DAO,
   pmAmmError,
+  pmAmmMarketAccounts,
   resolveSpectatorMarketIx,
   runCheckpointIxs,
   startLeagueIx,
@@ -63,6 +66,14 @@ export type MarketFacts = {
   resolved: boolean;
   /** Someone has put liquidity in (`total_lp_shares > 0`). */
   seeded: boolean;
+  /** pm-AMM's `winning_side` once the market is settled: 1 YES, 2 NO (0 or missing before). */
+  winningSide?: number;
+  /**
+   * What is left of the keeper's seed in this market once it has settled. `residualYes` and `residualNo` are the tokens
+   * its liquidity position has accrued and not claimed yet (see `lpResiduals`; pm-AMM refuses a withdrawal after
+   * settlement, so claiming them is the only way out); `yes` and `no` are what its wallet holds already. Missing = not read.
+   */
+  stake?: { residualYes: bigint; residualNo: bigint; yes: bigint; no: bigint };
 };
 
 /** What the plan needs of the chain besides the league account itself. */
@@ -94,6 +105,10 @@ export type Action =
   /** `notBeforeUs`: the price must be stamped at or after the checkpoint's deadline (microseconds). */
   | { kind: "run_checkpoint"; league: PublicKey; notBeforeUs: bigint }
   | { kind: "resolve_market"; league: PublicKey; slot: number; marketId: bigint }
+  /** A market has settled: the keeper claims what its liquidity position accrued (`amount` tokens of the winning side). */
+  | { kind: "claim_lp_residuals"; league: PublicKey; slot: number; marketId: bigint; amount: bigint }
+  /** Then the tokens of the side that won are turned into mUSDC, one for one: what is left of the seed is back in the wallet. */
+  | { kind: "redeem_seed"; league: PublicKey; slot: number; marketId: bigint; amount: bigint }
   | { kind: "claim_creator_fee"; league: PublicKey; amount: bigint }
   | { kind: "sweep"; league: PublicKey; hasSource: boolean };
 
@@ -288,6 +303,19 @@ function planSettlement(
   }
   if (!isCreator) return { actions, blocked };
 
+  // What is left of the keeper's own seed comes back once a market has settled: its position's winning-side tokens are
+  // claimed, then every winning token it holds is turned into mUSDC. (Tokens of the side that lost are worth nothing.)
+  for (const player of league.players) {
+    if (player.spectatorMarket === null) continue;
+    const market = facts.markets[player.index];
+    if (!market || !market.resolved || !market.stake || (market.winningSide !== 1 && market.winningSide !== 2)) continue;
+    const yesWon = market.winningSide === 1;
+    const owed = yesWon ? market.stake.residualYes : market.stake.residualNo;
+    const held = yesWon ? market.stake.yes : market.stake.no;
+    if (owed > 0n) actions.push({ kind: "claim_lp_residuals", league: address, slot: player.index, marketId: market.marketId, amount: owed });
+    else if (held > 0n) actions.push({ kind: "redeem_seed", league: address, slot: player.index, marketId: market.marketId, amount: held });
+  }
+
   if (league.status === "FINISHED" && !league.creatorFeeClaimed) {
     const amount = creatorFee(league.pot, league.creatorFeeBps);
     if (amount > 0n) actions.push({ kind: "claim_creator_fee", league: address, amount });
@@ -311,6 +339,27 @@ export function actionKey(action: Action): string {
   return `${action.kind}:${action.league.toBase58()}:${slot}`;
 }
 
+/** pm-AMM keeps its per-share running totals in 2^96 fixed point. */
+const PER_SHARE_SHIFT = 96n;
+
+/**
+ * The YES and NO tokens a pm-AMM liquidity position can claim: the excess it already holds, plus what accrued per share
+ * since it last synced (`shares * (market total - position checkpoint) / 2^96`). The position's own excess fields alone
+ * understate it (on devnet 19.5 of 50 NO), so a market's seed would look claimed when it is not.
+ */
+export function lpResiduals(p: {
+  shares: bigint;
+  cumYes: bigint;
+  cumNo: bigint;
+  checkpointYes: bigint;
+  checkpointNo: bigint;
+  excessYes: bigint;
+  excessNo: bigint;
+}): { yes: bigint; no: bigint } {
+  const accrued = (cum: bigint, checkpoint: bigint) => (cum > checkpoint ? (p.shares * (cum - checkpoint)) >> PER_SHARE_SHIFT : 0n);
+  return { yes: p.excessYes + accrued(p.cumYes, p.checkpointYes), no: p.excessNo + accrued(p.cumNo, p.checkpointNo) };
+}
+
 /** A line for the log: the action's name and short public keys, never anything secret. */
 export function describeAction(action: Action): string {
   const league = `league ${shortKey(action.league)}`;
@@ -325,6 +374,10 @@ export function describeAction(action: Action): string {
       return `${action.kind} ${league} slot ${action.slot}`;
     case "resolve_market":
       return `${action.kind} ${league} slot ${action.slot}`;
+    case "claim_lp_residuals":
+      return `${action.kind} ${league} slot ${action.slot}: ${formatUsdc(action.amount)} winning tokens`;
+    case "redeem_seed":
+      return `${action.kind} ${league} slot ${action.slot}: ${formatUsdc(action.amount)} mUSDC`;
     case "run_checkpoint":
       return `${action.kind} ${league}`;
     case "claim_creator_fee":
@@ -372,6 +425,31 @@ export function toInstructions(action: Action, keeper: PublicKey, newMarketId: (
       return { type: "plain", ixs: [startLeagueIx({ league })] };
     case "resolve_market":
       return { type: "plain", ixs: [resolveSpectatorMarketIx({ cranker: keeper, league, slot: action.slot, marketId: action.marketId })] };
+    case "claim_lp_residuals": {
+      const m = pmAmmMarketAccounts(action.marketId);
+      return {
+        type: "plain",
+        ixs: [
+          computeLimitIx(PM_AMM_CU_LIMIT),
+          ensureAtaIx(keeper, keeper, m.yesMint),
+          ensureAtaIx(keeper, keeper, m.noMint),
+          claimLpResidualsIx({ lp: keeper, marketId: action.marketId }),
+        ],
+      };
+    }
+    case "redeem_seed": {
+      const m = pmAmmMarketAccounts(action.marketId);
+      return {
+        type: "plain",
+        ixs: [
+          computeLimitIx(PM_AMM_CU_LIMIT),
+          ensureAtaIx(keeper, keeper),
+          ensureAtaIx(keeper, keeper, m.yesMint),
+          ensureAtaIx(keeper, keeper, m.noMint),
+          claimWinningsIx({ trader: keeper, marketId: action.marketId, amount: action.amount }),
+        ],
+      };
+    }
     case "claim_creator_fee":
       return { type: "plain", ixs: [ensureAtaIx(keeper, keeper), claimCreatorFeeIx({ creator: keeper, league })] };
     case "sweep":
@@ -417,6 +495,12 @@ export function isBenignFailure(action: Action, text: string): boolean {
       return pmAmm === "MarketAlreadyResolved" || pmAmm === "MarketNotExpired";
     case "seed_market":
       return pmAmm === "MarketExpired";
+    case "claim_lp_residuals":
+      // the position was already claimed: the chain read behind this plan was a moment older than the last claim
+      return pmAmm === "NoResidualsToClaim";
+    case "redeem_seed":
+      // the winning tokens were already redeemed (claim_winnings burns them): the same stale read
+      return pmAmm === "InsufficientBalance";
     case "claim_creator_fee":
       return perpathon === "AlreadyClaimed" || perpathon === "NothingToClaim";
     case "ensure_atas":

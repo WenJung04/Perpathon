@@ -28,6 +28,7 @@ import {
   getProgram,
   loadConfig,
   loadDeployer,
+  lpPositionPda,
   marketAuthorityPda,
   marksE6,
   mask,
@@ -44,6 +45,7 @@ import {
   isBenignFailure,
   isStalePriceFailure,
   KEEPER_USAGE,
+  lpResiduals,
   MAX_FEATURED,
   needsMarks,
   parseKeeperArgs,
@@ -218,7 +220,20 @@ type PmAmmMarketAccount = {
   marketId: { toString(): string };
   endTs: { toNumber(): number };
   resolved: boolean;
+  winningSide: number;
   totalLpShares: { isZero(): boolean };
+  cumYesPerShare: { toString(): string };
+  cumNoPerShare: { toString(): string };
+  yesMint: PublicKey;
+  noMint: PublicKey;
+};
+
+type PmAmmLpPositionAccount = {
+  shares: { toString(): string };
+  yesPerShareCheckpoint: { toString(): string };
+  noPerShareCheckpoint: { toString(): string };
+  excessYes: { toString(): string };
+  excessNo: { toString(): string };
 };
 
 function realDeps(args: KeeperArgs, connection: Connection, keeper: Keypair): Deps {
@@ -274,21 +289,58 @@ function realDeps(args: KeeperArgs, connection: Connection, keeper: Keypair): De
       const tokenAmount = (info: typeof authorityInfo) => (info && info.data.length >= AccountLayout.span ? AccountLayout.decode(info.data).amount : 0n);
 
       const markets: Record<number, MarketFacts | null> = {};
+      const decoded: Record<number, PmAmmMarketAccount> = {};
       slots.forEach((p, i) => {
         const info = infos[5 + i];
         try {
           if (!info || !info.owner.equals(PM_AMM_PROGRAM_ID)) throw new Error("not a pm-AMM account");
           const market = pmAmm.coder.accounts.decode("market", info.data) as PmAmmMarketAccount;
+          decoded[p.index] = market;
           markets[p.index] = {
             marketId: BigInt(market.marketId.toString()),
             endTs: market.endTs.toNumber(),
             resolved: market.resolved,
+            winningSide: market.winningSide,
             seeded: !market.totalLpShares.isZero(),
           };
         } catch {
           markets[p.index] = null;
         }
       });
+
+      // What is left of the keeper's seed in each settled market (its position's unclaimed residuals, and the YES/NO it holds): read only once
+      // a market has settled, so a race that is still running costs no extra read.
+      const settled = slots.filter((p) => markets[p.index]?.resolved && decoded[p.index]);
+      if (settled.length > 0) {
+        const keys = settled.flatMap((p) => {
+          const m = decoded[p.index]!;
+          return [lpPositionPda(p.spectatorMarket!, keeper.publicKey), ataOf(keeper.publicKey, m.yesMint), ataOf(keeper.publicKey, m.noMint)];
+        });
+        const held = await readAccounts(connection, keys);
+        settled.forEach((p, i) => {
+          const [lpInfo, yesInfo, noInfo] = [held[3 * i], held[3 * i + 1], held[3 * i + 2]];
+          let residualYes = 0n;
+          let residualNo = 0n;
+          if (lpInfo && lpInfo.owner.equals(PM_AMM_PROGRAM_ID)) {
+            try {
+              const position = pmAmm.coder.accounts.decode("lpPosition", lpInfo.data) as PmAmmLpPositionAccount;
+              const market = decoded[p.index]!;
+              ({ yes: residualYes, no: residualNo } = lpResiduals({
+                shares: BigInt(position.shares.toString()),
+                cumYes: BigInt(market.cumYesPerShare.toString()),
+                cumNo: BigInt(market.cumNoPerShare.toString()),
+                checkpointYes: BigInt(position.yesPerShareCheckpoint.toString()),
+                checkpointNo: BigInt(position.noPerShareCheckpoint.toString()),
+                excessYes: BigInt(position.excessYes.toString()),
+                excessNo: BigInt(position.excessNo.toString()),
+              }));
+            } catch {
+              // an unreadable position counts as nothing to claim
+            }
+          }
+          markets[p.index]!.stake = { residualYes, residualNo, yes: tokenAmount(yesInfo), no: tokenAmount(noInfo) };
+        });
+      }
       return {
         markets,
         authorityAta: authorityAtaInfo !== null,

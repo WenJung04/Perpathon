@@ -37,6 +37,7 @@ import {
   type Action,
   type LeagueFacts,
   type Marks,
+  lpResiduals,
 } from "../lib/keeper-steps.ts";
 
 // ---------------------------------------------------------------------------
@@ -449,6 +450,114 @@ describe("FINISHED", () => {
   });
 });
 
+describe("taking the seed back", () => {
+  const end = NOMINAL_END + 200;
+  const finished = (n: number, over: Partial<LeagueView> = {}) =>
+    withMarkets(league({ status: "FINISHED", checkpointsDone: CHECKPOINTS, stageStartTs: 11_200, pot: 1_000n * E6, creatorFeeClaimed: true, ...over }, 4), n);
+  type Stake = { residualYes: bigint; residualNo: bigint; yes: bigint; no: bigint };
+  const none: Stake = { residualYes: 0n, residualNo: 0n, yes: 0n, no: 0n };
+  /** A settled market and what is left of the keeper's seed in it. */
+  const settled = (stake: Partial<Stake>, winningSide: 1 | 2 = 1) => market({ resolved: true, winningSide, stake: { ...none, ...stake }, marketId: 555n });
+  const empty = { authorityLamports: 0n, authorityFees: 0n };
+
+  it("claims what the keeper's liquidity accrued, on the side that won, from a settled market first", () => {
+    for (const [winningSide, stake] of [
+      [1, { residualYes: 7n * E6 }],
+      [2, { residualNo: 19_501_528n }],
+    ] as const) {
+      const f = facts({ markets: { 0: settled(stake, winningSide) }, ...empty });
+      const p = plan(finished(1), end, null, ctx(f));
+      assert.deepEqual(kinds(p.actions), ["claim_lp_residuals"], `side ${winningSide}`);
+      const action = p.actions[0]!;
+      assert.ok(action.kind === "claim_lp_residuals");
+      assert.equal(action.slot, 0);
+      assert.equal(action.marketId, 555n);
+      assert.equal(action.amount, winningSide === 1 ? 7n * E6 : 19_501_528n);
+      assert.equal(p.done, false, "not done while the seed is still in the pool");
+    }
+  });
+
+  it("then redeems the winning tokens it holds, for mUSDC", () => {
+    for (const [winningSide, amount] of [[1, 30n * E6], [2, 20n * E6]] as const) {
+      const f = facts({ markets: { 0: settled({ yes: 30n * E6, no: 20n * E6 }, winningSide) }, ...empty });
+      const actions = planActions(finished(1), end, null, ctx(f));
+      assert.deepEqual(kinds(actions), ["redeem_seed"], `side ${winningSide}`);
+      const action = actions[0]!;
+      assert.ok(action.kind === "redeem_seed");
+      assert.equal(action.amount, amount, `side ${winningSide}`);
+      assert.equal(action.marketId, 555n);
+    }
+  });
+
+  it("claims before it redeems: the tokens must be in the wallet first", () => {
+    const f = facts({ markets: { 0: settled({ residualNo: 5n * E6, no: 1n * E6 }, 2) }, ...empty });
+    assert.deepEqual(kinds(planActions(finished(1), end, null, ctx(f))), ["claim_lp_residuals"]);
+  });
+
+  it("is done once nothing of the seed is left, and ignores tokens of the side that lost", () => {
+    const clean = facts({ markets: { 0: settled({}) }, ...empty });
+    assert.deepEqual(plan(finished(1), end, null, ctx(clean)), { actions: [], notes: [], done: true });
+    // YES won, so NO is worth nothing: not worth a transaction, whether still owed or already held.
+    const losing = facts({ markets: { 0: settled({ residualNo: 19_501_528n, no: 9n * E6 }, 1) }, ...empty });
+    assert.deepEqual(planActions(finished(1), end, null, ctx(losing)), []);
+  });
+
+  it("takes nothing back from a market that is not settled yet", () => {
+    const open = market({ resolved: false, endTs: end + 500, stake: { ...none, residualYes: 5n } });
+    const p = plan(finished(1), end, null, ctx(facts({ markets: { 0: open }, ...empty })));
+    assert.deepEqual(p.actions, []);
+    assert.equal(p.done, false);
+  });
+
+  it("does it for every settled market, and before the sweep", () => {
+    const f = facts({
+      markets: { 0: settled({ residualYes: 5n }), 1: settled({ yes: 1n * E6 }), 2: settled({}) },
+      authorityLamports: 300_000_000n,
+    });
+    const actions = planActions(finished(3), end, null, ctx(f));
+    assert.deepEqual(kinds(actions), ["claim_lp_residuals", "redeem_seed", "sweep"]);
+    assert.deepEqual([slotsOf(actions, "claim_lp_residuals"), slotsOf(actions, "redeem_seed")], [[0], [1]]);
+  });
+
+  it("does it for a cancelled league's settled markets too", () => {
+    const l = withMarkets(league({ status: "CANCELLED", players: [slot(0)], playerCount: 1 }, 1), 1);
+    const f = facts({ markets: { 0: settled({ residualNo: 3n }, 2) }, ...empty });
+    assert.deepEqual(kinds(planActions(l, end, null, ctx(f))), ["claim_lp_residuals"]);
+  });
+
+  it("leaves a league it did not make alone: the liquidity belongs to the creator", () => {
+    const f = facts({ markets: { 0: settled({ residualYes: 7n, yes: 5n }) }, ...empty });
+    const other = Keypair.generate().publicKey;
+    assert.deepEqual(planActions(finished(1), end, null, ctx(f, other)), []);
+  });
+
+  it("builds the claim with the YES and NO accounts it pays into, then the redemption", () => {
+    const pk = leaguePda(keeper, 12n);
+    const coder = new BorshInstructionCoder(convertIdlToCamelCase(PM_AMM_IDL as unknown as Idl));
+    const claim = toInstructions({ kind: "claim_lp_residuals", league: pk, slot: 0, marketId: 555n, amount: 7_000_000n }, keeper, () => 1n);
+    assert.ok(claim.type === "plain");
+    const last = claim.ixs.at(-1)!;
+    assert.equal(coder.decode(last.data)!.name, "claimLpResiduals");
+    assert.ok(last.keys[0]!.pubkey.equals(keeper) && last.keys[0]!.isSigner);
+    assert.equal(claim.ixs.filter((ix) => ix.programId.equals(PM_AMM_PROGRAM_ID)).length, 1, "only the claim itself is pm-AMM's");
+
+    const redeem = toInstructions({ kind: "redeem_seed", league: pk, slot: 0, marketId: 555n, amount: 30_000_000n }, keeper, () => 1n);
+    assert.ok(redeem.type === "plain");
+    const winnings = coder.decode(redeem.ixs.at(-1)!.data)!;
+    assert.equal(winnings.name, "claimWinnings");
+    assert.equal((winnings.data as { amount: { toString(): string } }).amount.toString(), "30000000");
+  });
+
+  it("names both in the log and keys them by slot", () => {
+    const pk = leaguePda(keeper, 12n);
+    const a: Action = { kind: "claim_lp_residuals", league: pk, slot: 3, marketId: 1n, amount: 9_000_000n };
+    const b: Action = { kind: "redeem_seed", league: pk, slot: 3, marketId: 1n, amount: 5_000_000n };
+    assert.match(describeAction(a), /^claim_lp_residuals league \w+\.\.\w+ slot 3: 9 winning tokens/);
+    assert.match(describeAction(b), /redeem_seed .* slot 3: 5 mUSDC/);
+    assert.notEqual(actionKey(a), actionKey(b));
+  });
+});
+
 describe("CANCELLED", () => {
   const cancelled = (n: number) => withMarkets(league({ status: "CANCELLED", players: [slot(0)], playerCount: 1 }, 1), n);
 
@@ -509,6 +618,19 @@ describe("idempotence", () => {
         case "resolve_market":
           f.markets[a.slot]!.resolved = true;
           break;
+        case "claim_lp_residuals": {
+          const stake = f.markets[a.slot]!.stake!;
+          stake.yes += stake.residualYes;
+          stake.no += stake.residualNo;
+          stake.residualYes = stake.residualNo = 0n;
+          break;
+        }
+        case "redeem_seed": {
+          const stake = f.markets[a.slot]!.stake!;
+          f.keeperUsdc += a.amount;
+          stake.yes = stake.no = 0n; // claim_winnings burns both sides
+          break;
+        }
         case "claim_creator_fee":
           l.creatorFeeClaimed = true;
           break;
@@ -563,6 +685,73 @@ describe("idempotence", () => {
     assert.deepEqual(kinds(pass(world)), ["resolve_market", "resolve_market", "claim_creator_fee", "sweep"]);
     assert.deepEqual(pass(world), []);
     assert.equal(plan(world.league, world.now, null, ctx(world.facts)).done, true);
+  });
+});
+
+describe("what a liquidity position has accrued", () => {
+  // Read from Sprint 6110's markets on devnet: the claim paid 50 YES and 49.999999 NO, though the position's own
+  // excess field said 19.501528 NO. The rest accrues per share, in 2^96 fixed point, since the position last synced.
+  const onChain = {
+    shares: 14_073_748_835_532_800_000_000n,
+    cumYes: 281_474_976_710_656n,
+    cumNo: 171_691_131_867_483n,
+    checkpointYes: 0n,
+    checkpointNo: 0n,
+    excessYes: 0n,
+    excessNo: 19_501_528n,
+  };
+
+  it("adds what accrued per share since the last sync to the excess it already holds", () => {
+    assert.deepEqual(lpResiduals(onChain), { yes: 50_000_000n, no: 49_999_999n });
+  });
+
+  it("is zero right after a claim, when the checkpoints have caught up and the excess is paid", () => {
+    const claimed = { ...onChain, checkpointYes: onChain.cumYes, checkpointNo: onChain.cumNo, excessNo: 0n };
+    assert.deepEqual(lpResiduals(claimed), { yes: 0n, no: 0n });
+  });
+
+  it("has nothing for a position with no shares", () => {
+    assert.deepEqual(lpResiduals({ ...onChain, shares: 0n, excessNo: 0n }), { yes: 0n, no: 0n });
+  });
+
+  it("never goes negative if a checkpoint is ahead of the market's running total", () => {
+    assert.deepEqual(lpResiduals({ ...onChain, checkpointYes: onChain.cumYes + 5n, excessNo: 0n }).yes, 0n);
+  });
+});
+
+describe("idempotence of taking the seed back", () => {
+  it("claims, redeems, and is then done: the seed comes back once, in two passes", () => {
+    const l = withMarkets(league({ status: "FINISHED", checkpointsDone: CHECKPOINTS, stageStartTs: 11_200, pot: 1_000n * E6, creatorFeeClaimed: true }, 3), 3);
+    const stake = (residualYes: bigint, residualNo: bigint) => ({ residualYes, residualNo, yes: 0n, no: 0n });
+    const f = facts({
+      markets: {
+        0: market({ resolved: true, winningSide: 2, marketId: 600n, stake: stake(0n, 19_501_528n) }),
+        1: market({ resolved: true, winningSide: 1, marketId: 601n, stake: stake(0n, 19_501_528n) }), // YES won: the NO is worth nothing
+        2: market({ resolved: true, winningSide: 1, marketId: 602n, stake: stake(4n * E6, 0n) }),
+      },
+      authorityLamports: 0n,
+      authorityFees: 0n,
+      keeperUsdc: 100n * E6,
+    });
+    const now = NOMINAL_END + 5_000;
+    const first = planActions(l, now, null, ctx(f));
+    assert.deepEqual(first.map((a) => `${a.kind}:${"slot" in a ? a.slot : ""}`), ["claim_lp_residuals:0", "claim_lp_residuals:2"]);
+    for (const a of first) {
+      assert.ok(a.kind === "claim_lp_residuals");
+      const stk = f.markets[a.slot]!.stake!;
+      stk.yes += stk.residualYes;
+      stk.no += stk.residualNo;
+      stk.residualYes = stk.residualNo = 0n;
+    }
+    const second = planActions(l, now, null, ctx(f));
+    assert.deepEqual(second.map((a) => `${a.kind}:${"slot" in a ? a.slot : ""}:${"amount" in a ? a.amount : ""}`), [`redeem_seed:0:${19_501_528n}`, `redeem_seed:2:${4n * E6}`]);
+    for (const a of second) {
+      assert.ok(a.kind === "redeem_seed");
+      f.keeperUsdc += a.amount;
+      f.markets[a.slot]!.stake!.yes = f.markets[a.slot]!.stake!.no = 0n;
+    }
+    assert.deepEqual(plan(l, now, null, ctx(f)), { actions: [], notes: [], done: true });
+    assert.equal(f.keeperUsdc, 100n * E6 + 19_501_528n + 4n * E6, "what came back is the winning side's tokens, one mUSDC each");
   });
 });
 
@@ -805,7 +994,7 @@ describe("failures", () => {
   const log = (...failures: [string, string][]) =>
     failures.map(([program, code]) => `Program ${program} failed: custom program error: 0x${code}`).join("\n");
   const pk = leaguePda(keeper, 12n);
-  const act = (kind: "liquidate" | "run_checkpoint" | "start_league" | "resolve_market" | "claim_creator_fee" | "create_market" | "seed_market"): Action => {
+  const act = (kind: "liquidate" | "run_checkpoint" | "start_league" | "resolve_market" | "claim_creator_fee" | "create_market" | "seed_market" | "claim_lp_residuals" | "redeem_seed"): Action => {
     switch (kind) {
       case "liquidate":
         return { kind, league: pk, slot: 0 };
@@ -820,6 +1009,8 @@ describe("failures", () => {
       case "create_market":
         return { kind, league: pk, slot: 0, initialPriceBps: 5_000 };
       case "seed_market":
+      case "claim_lp_residuals":
+      case "redeem_seed":
         return { kind, league: pk, slot: 0, marketId: 1n, amount: 1n };
     }
   };
@@ -840,6 +1031,9 @@ describe("failures", () => {
     assert.equal(isBenignFailure(act("claim_creator_fee"), log([PERPATHON, "177c"])), true); // AlreadyClaimed
     assert.equal(isBenignFailure(act("resolve_market"), log([PM_AMM, "1770"], [PERPATHON, "1770"])), true); // MarketAlreadyResolved
     assert.equal(isBenignFailure(act("resolve_market"), log([PM_AMM, "1773"], [PERPATHON, "1773"])), true); // MarketNotExpired
+    // A claim read back from the chain a moment too early is sent twice: the second finds nothing left to claim or redeem.
+    assert.equal(isBenignFailure(act("claim_lp_residuals"), log([PM_AMM, "177b"])), true); // NoResidualsToClaim
+    assert.equal(isBenignFailure(act("redeem_seed"), log([PM_AMM, "1776"])), true); // InsufficientBalance
   });
 
   it("does not call a real failure benign, nor read a code through the wrong program", () => {
@@ -850,5 +1044,8 @@ describe("failures", () => {
     assert.equal(isBenignFailure(act("run_checkpoint"), log([PM_AMM, "1777"], [PERPATHON, "1777"])), false);
     assert.equal(isBenignFailure(act("liquidate"), log([PM_AMM, "1779"], [PERPATHON, "1779"])), false);
     assert.equal(isBenignFailure(act("resolve_market"), log([PERPATHON, "1770"])), false);
+    assert.equal(isBenignFailure(act("claim_lp_residuals"), log([PERPATHON, "177b"])), false, "Perpathon's 6011 is not pm-AMM's");
+    assert.equal(isBenignFailure(act("claim_lp_residuals"), log([PM_AMM, "1770"])), false, "a settled-market refusal is a real failure here");
+    assert.equal(isBenignFailure(act("redeem_seed"), "insufficient funds"), false);
   });
 });

@@ -88,6 +88,53 @@ export function swapIxs(args: {
   ];
 }
 
+/**
+ * `withdraw_liquidity`: `lp` burns `shares` of its position in market `marketId` and is paid the YES and NO tokens that
+ * stand behind them. Its YES and NO accounts must exist. Only while the market is open: pm-AMM refuses it once the
+ * market has resolved (error 6000), and then `claim_lp_residuals` is the way out.
+ */
+export function withdrawLiquidityIx(args: { lp: PublicKey; marketId: U64; shares: U64 }): TransactionInstruction {
+  const m = pmAmmMarketAccounts(args.marketId);
+  return pmAmmIx(
+    "withdrawLiquidity",
+    { sharesToBurn: bn(args.shares) },
+    {
+      signer: args.lp,
+      market: m.market,
+      collateralMint: MINT,
+      yesMint: m.yesMint,
+      noMint: m.noMint,
+      lpPosition: lpPositionPda(m.market, args.lp),
+      userYes: ataOf(args.lp, m.yesMint),
+      userNo: ataOf(args.lp, m.noMint),
+      tokenProgram: TOKEN_PROGRAM_ID,
+    },
+  );
+}
+
+/**
+ * `claim_lp_residuals`: `lp` is paid the YES and NO tokens its position has accrued in market `marketId`. Allowed at any
+ * time, also after the market settled (when `withdraw_liquidity` is refused with "already resolved"), so it is how a
+ * settled market's seed comes back: this, then `claim_winnings` on the winning side. Its YES and NO accounts must exist.
+ */
+export function claimLpResidualsIx(args: { lp: PublicKey; marketId: U64 }): TransactionInstruction {
+  const m = pmAmmMarketAccounts(args.marketId);
+  return pmAmmIx(
+    "claimLpResiduals",
+    {},
+    {
+      signer: args.lp,
+      market: m.market,
+      yesMint: m.yesMint,
+      noMint: m.noMint,
+      lpPosition: lpPositionPda(m.market, args.lp),
+      userYes: ataOf(args.lp, m.yesMint),
+      userNo: ataOf(args.lp, m.noMint),
+      tokenProgram: TOKEN_PROGRAM_ID,
+    },
+  );
+}
+
 /** `claim_winnings`: after market `marketId` resolved, `trader` swaps `amount` winning tokens for mUSDC. */
 export function claimWinningsIx(args: { trader: PublicKey; marketId: U64; amount: U64 }): TransactionInstruction {
   const { trader } = args;
