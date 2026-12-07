@@ -62,6 +62,9 @@ export function PriceChart({
   const last = useRef<Candle | null>(null);
   const lines = useRef<IPriceLine[]>([]);
   const fitted = useRef<string | null>(null);
+  /** The `market:size` whose candles the chart holds right now (`null` while it is empty or loading). */
+  const seriesKey = useRef<string | null>(null);
+  const key = `${market}:${resolution}`;
 
   // The chart itself: made once, in the browser, when the library has loaded.
   useEffect(() => {
@@ -98,17 +101,26 @@ export function PriceChart({
     };
   }, []);
 
+  // A new market or candle size: the chart still holds the old candles, and the new market's live price must not be painted
+  // on them (a BTC price on SOL candles squashes the whole chart for a second). Empty it at once; the history fills it again.
+  useEffect(() => {
+    if (!ready || !series.current) return;
+    series.current.setData([]);
+    last.current = null;
+    seriesKey.current = null;
+  }, [ready, key]);
+
   // The history: all of it when it arrives, and the view fitted once for each market and size.
   useEffect(() => {
     if (!ready || !series.current || !data || data.length === 0) return;
     series.current.setData(data.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
     last.current = data[data.length - 1]!;
+    seriesKey.current = key;
     const live = prices?.[market];
     if (live !== undefined) {
       last.current = withLivePrice(last.current, live, Math.floor(Date.now() / 1000), CANDLE_SECS[resolution]);
       series.current.update({ ...last.current, time: last.current.time as UTCTimestamp });
     }
-    const key = `${market}:${resolution}`;
     if (fitted.current !== key) {
       chart.current?.timeScale().fitContent();
       fitted.current = key;
@@ -120,9 +132,10 @@ export function PriceChart({
   const live = prices?.[market];
   useEffect(() => {
     if (!ready || !series.current || !last.current || live === undefined) return;
+    if (seriesKey.current !== key) return; // the chart holds another market's candles: wait for this one's history
     last.current = withLivePrice(last.current, live, Math.floor(Date.now() / 1000), CANDLE_SECS[resolution]);
     series.current.update({ ...last.current, time: last.current.time as UTCTimestamp });
-  }, [ready, live, resolution]);
+  }, [ready, live, resolution, key]);
 
   // Lines for the runner's own position in this market.
   const position = slot?.positions[market];

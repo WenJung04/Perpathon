@@ -4,6 +4,7 @@ import { resolveSpectatorMarketIx, type SlotView } from "@perpathon/client";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { useId, useState, type ReactNode } from "react";
 import { shortAddress } from "@/components/WalletButton";
+import { formatChips, signed } from "@/lib/league";
 import { useMarkets } from "@/lib/hooks/useMarkets";
 import { centsLabel, formatApprox, poolPhase, yesPrice, type MarketEntry, type Winner } from "@/lib/markets";
 import { formatCountdown } from "@/lib/races";
@@ -28,7 +29,7 @@ const MAX_MARKETS = 8;
  * the side it settled on, or "Settle" (anyone may) while it has not been settled yet. The pools are read by `useMarkets`
  * (one request every 5 s, shared with the finish panel).
  */
-export function SurvivalMarkets({ address, league, nowSecs, funds, me, onChanged }: MarketsSlotProps) {
+export function SurvivalMarkets({ address, league, rows, nowSecs, funds, me, onChanged }: MarketsSlotProps) {
   const headingId = useId();
   const { setVisible } = useWalletModal();
   const { entries, error, refresh } = useMarkets(league);
@@ -41,6 +42,20 @@ export function SurvivalMarkets({ address, league, nowSecs, funds, me, onChanged
 
   const finished = league.status === "FINISHED";
   const entry = bet ? entries?.find((e) => e.slot === bet.slot) : undefined;
+  const rankedCount = rows.filter((r) => r.status !== "out").length;
+  /** How the runner is doing in the race itself, for whoever is deciding which way to bet. `null` when there is nothing to say. */
+  const standingOf = (index: number): ReactNode => {
+    const r = rows.find((x) => x.slot === index);
+    if (!r || r.status === "out" || (league.status !== "LIVE" && !finished)) return null;
+    const pct = <span className={r.changePct >= 0 ? "text-long" : "text-short"}>{signed(r.changePct)}%</span>;
+    if (finished) return <>Finished on {formatChips(r.chips)} chips, {pct}</>;
+    const note = r.liquidatable ? "Can be liquidated." : r.status === "below" ? "Below the cut line." : r.status === "idle" ? "Idle, so cut first." : "Safe for now.";
+    return (
+      <>
+        {formatChips(r.chips)} chips, {pct} since the start. Rank {r.rank} of {rankedCount}. {note}
+      </>
+    );
+  };
   const runnerOf = (slot: SlotView) => `${shortAddress(slot.owner.toBase58())}${me && me.index === slot.index ? " (you)" : ""}`;
 
   const open = (slot: number, side: Winner) => {
@@ -60,6 +75,7 @@ export function SurvivalMarkets({ address, league, nowSecs, funds, me, onChanged
     const pool = e.pool;
     const phase = pool ? poolPhase(pool, nowSecs) : null;
     const price = pool ? yesPrice(pool, nowSecs) : null;
+    const standing = standingOf(e.slot);
     const hold = [e.yes > 0n ? `${formatApprox(e.yes)} YES` : null, e.no > 0n ? `${formatApprox(e.no)} NO` : null].filter(Boolean).join(" and ");
 
     let status: ReactNode = null;
@@ -130,6 +146,7 @@ export function SurvivalMarkets({ address, league, nowSecs, funds, me, onChanged
         <span className="num font-bold">{phase === "resolved" ? (pool?.winner === "YES" ? "Yes" : "No") : `Yes ${centsLabel(price)}`}</span>
         <span />
         <span className="col-span-2 flex flex-col gap-1.5">
+          {standing && <span className="num text-[13px] text-body">{standing}</span>}
           {status && <span className="text-[13px] text-body">{status}</span>}
           {hold && <span className="num text-[13px] text-body">You hold {hold}</span>}
           {actions && <span className="flex gap-1.5">{actions}</span>}

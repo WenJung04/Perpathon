@@ -1009,6 +1009,7 @@ describe("YourRace", () => {
       row: rows.find((r) => r.slot === 7)!,
       rankedCount: 16,
       marks: MARKS as Marks | null,
+      maintBps: league.maintBps,
       clock: clockNow(),
       onChanged: vi.fn(),
       ...over,
@@ -1056,6 +1057,32 @@ describe("YourRace", () => {
   it("says there are no open positions when flat", () => {
     view({ slot: slot(7, { cash: chips(10_500) }) });
     expect(screen.getByText("No open positions yet.")).toBeInTheDocument();
+  });
+
+  it("shows what each position is worth now, its gain on the position, and how far away its liquidation price is", () => {
+    // 100 SOL bought at 100 with 5,000 chips left: 10,000 chips of exposure on 5,000 chips, 2x.
+    const held = liveLeague({}, liveRunners({ 7: { cash: chips(5_000), positions: { ...FLAT, SOL: { size: 100n * E6, entry: 100n * E6 } } } }));
+    view({ slot: held.players[7], row: rankSlots(held, MARKS).find((r) => r.slot === 7)! });
+    const item = screen.getByRole("listitem");
+    expect(item).toHaveTextContent("Now $100.00, 0.0% on the position");
+    // equity(p) = 5,000 + 100 (p - 100) falls to 2.5% of 100 p at p = 5,000 / 97.5
+    expect(item).toHaveTextContent("Liquidation $51.28, 48.7% below the price now");
+    expect(screen.getByText(/^Exposure 10,000 chips, 2\.0x your chips/)).toBeInTheDocument();
+    expect(screen.getByText(/Liquidated if your chips fall under 2\.5% of that\./)).toBeInTheDocument();
+  });
+
+  it("shows the gain on a short in the short's favour, and its liquidation price above the market", () => {
+    view();
+    const [, shortItem] = screen.getAllByRole("listitem");
+    // BTC short 0.02 sold at 52,000, now 50,000: 2,000 per coin in the runner's favour, 3.8% of the entry price
+    expect(shortItem).toHaveTextContent("Now $50,000, +3.8% on the position");
+    expect(shortItem).toHaveTextContent(/Liquidation \$559,\d{3}, [\d,]+% above the price now/);
+  });
+
+  it("says so when a position has no liquidation price (the chips cover even a fall to zero)", () => {
+    view();
+    const [longItem] = screen.getAllByRole("listitem");
+    expect(longItem).toHaveTextContent("No liquidation price at this size");
   });
 
   it("warns a runner who can be liquidated", () => {

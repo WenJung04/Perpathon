@@ -36,6 +36,7 @@ vi.mock("@solana/wallet-adapter-react-ui", () => ({ useWalletModal: () => ({ set
 vi.mock("@/lib/tx", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tx")>()), sendTx: h.sendTx }));
 
 import { SurvivalMarkets } from "@/components/league/SurvivalMarkets";
+import type { RankedRow } from "@/lib/race";
 import type { MarketsSlotProps } from "@/components/league/slots";
 import { clearSharedMarketReads } from "@/lib/hooks/useMarkets";
 import { SWAP_FEE_BPS } from "@/lib/markets";
@@ -126,6 +127,67 @@ describe("SurvivalMarkets: the YES price from each runner's pool", () => {
     expect(chain.getMultipleAccountsInfo).toHaveBeenCalledTimes(1);
     expect(chain.getMultipleAccountsInfo.mock.calls[0]![0]).toHaveLength(2 + 4);
     expect(screen.getByText("You hold 5.00 YES")).toBeTruthy();
+  });
+});
+
+describe("SurvivalMarkets: how each runner is doing", () => {
+  const ranked = (slot: number, over: Partial<RankedRow> = {}): RankedRow => ({
+    slot,
+    bib: String(slot + 1).padStart(3, "0"),
+    owner: Keypair.generate().publicKey,
+    rank: slot + 1,
+    chips: 10_000,
+    equity: 10_000_000_000n,
+    changePct: 0,
+    stageVolume: 0,
+    active: true,
+    status: "safe",
+    wouldCut: false,
+    liquidatable: false,
+    cutBefore: false,
+    ...over,
+  });
+  const twoPools = () => [poolFixture({ marketId: 100n, price: 0.32 }), poolFixture({ marketId: 101n, price: 0.81 })];
+
+  it("shows each runner's chips and change since the start, with their rank, next to the market, while the race is live", async () => {
+    const pools = twoPools();
+    await load(pools);
+    const board = [ranked(1, { rank: 1, chips: 10_188.7, changePct: 1.9 }), ranked(0, { rank: 2, chips: 9_868.8, changePct: -1.3, status: "below", wouldCut: true })];
+    render(<SurvivalMarkets {...ctx(raceWith(pools), { rows: board })} />);
+    const items = await rows();
+    expect(items[0]).toHaveTextContent("9,869 chips, −1.3% since the start. Rank 2 of 2. Below the cut line.");
+    expect(items[1]).toHaveTextContent("10,189 chips, +1.9% since the start. Rank 1 of 2. Safe for now.");
+  });
+
+  it("says when a runner is idle, or can be liquidated", async () => {
+    const pools = twoPools();
+    await load(pools);
+    const board = [ranked(0, { status: "idle", active: false }), ranked(1, { status: "below", liquidatable: true, changePct: -9, chips: 9_100 })];
+    render(<SurvivalMarkets {...ctx(raceWith(pools), { rows: board })} />);
+    const items = await rows();
+    expect(items[0]).toHaveTextContent("Idle, so cut first.");
+    expect(items[1]).toHaveTextContent("Can be liquidated.");
+  });
+
+  it("shows nothing about the runner's race before it has started, or for a runner who is already out", async () => {
+    const pools = twoPools();
+    await load(pools);
+    const board = [ranked(0, { chips: 9_000, changePct: -10 }), ranked(1, { status: "out", chips: 8_000, changePct: -20 })];
+    const { unmount } = render(<SurvivalMarkets {...ctx(raceWith(pools, { status: "REGISTRATION" }), { rows: board })} />);
+    expect((await rows())[0]).not.toHaveTextContent("since the start");
+    unmount();
+    render(<SurvivalMarkets {...ctx(raceWith(pools), { rows: board })} />);
+    const items = await rows();
+    expect(items[0]).toHaveTextContent("9,000 chips, −10.0% since the start");
+    expect(items[1]).not.toHaveTextContent("since the start");
+  });
+
+  it("shows where a runner finished once the race is over", async () => {
+    const pools = twoPools();
+    await load(pools);
+    const board = [ranked(0, { status: "survivor", rank: 1, chips: 10_188.7, changePct: 1.9 })];
+    render(<SurvivalMarkets {...ctx(raceWith(pools, { status: "FINISHED" }), { rows: board })} />);
+    expect((await rows())[0]).toHaveTextContent("Finished on 10,189 chips, +1.9%");
   });
 });
 
