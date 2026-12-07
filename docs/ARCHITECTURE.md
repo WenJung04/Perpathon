@@ -55,11 +55,12 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
+  direction LR
   [*] --> REGISTRATION: create_league
-  REGISTRATION --> LIVE: start_league, start time passed, 2 or more players
-  REGISTRATION --> CANCELLED: start_league, fewer than 2 players
-  LIVE --> LIVE: run_checkpoint, not the last
-  LIVE --> FINISHED: run_checkpoint, the last one
+  REGISTRATION --> LIVE: start_league (start time passed, 2 or more players)
+  REGISTRATION --> CANCELLED: start_league (fewer than 2 players)
+  LIVE --> LIVE: run_checkpoint
+  LIVE --> FINISHED: last run_checkpoint
   FINISHED --> [*]: claim, claim_creator_fee, resolve_spectator_market
   CANCELLED --> [*]: claim refunds the buy-in
 ```
