@@ -11,36 +11,33 @@ A **race** (a league) is a fixed-length perps game on Solana. Everyone pays the 
 ## 2. System overview
 
 ```mermaid
-flowchart LR
-  subgraph Browser["Browser (Next.js, no database)"]
-    UI["Lobby, race page, trade ticket, bet dialog"]
-    W["Wallet: Phantom or Solflare"]
-  end
-  subgraph Server["Next.js server on Vercel"]
-    P["/api/price"]
-    R["/api/rpc, allowlisted"]
-    H["/api/history"]
-    F["/api/faucet"]
-  end
-  subgraph Chain["Solana devnet"]
-    PROG["perpathon program"]
-    PM["pm-AMM program"]
-    ED["ed25519 program"]
-    PV["Pyth Pro verifier"]
-    PROG -->|"CPI: create and resolve markets"| PM
-    PROG -->|"CPI: verify_message"| PV
-  end
-  UI --> P
-  UI --> R
-  UI --> H
-  UI --> F
+flowchart TB
+  classDef site fill:#e6edff,stroke:#4a6fd8,color:#111
+  classDef chain fill:#fff1c9,stroke:#b8901a,color:#111
+  classDef outside fill:#f0f0f0,stroke:#888,color:#111
+
+  UI["Browser (Next.js, no database)<br/>lobby, race page, trade ticket, bet dialog"]:::site
+  W["Wallet<br/>Phantom or Solflare"]:::site
+  API["Next.js server on Vercel<br/>/api/price, /api/rpc (allowlisted),<br/>/api/history, /api/faucet"]:::site
+  PYTH["Pyth Pro API"]:::outside
+  RPC["RPC provider"]:::outside
+  K["Keeper (TypeScript)"]:::outside
+  DEV(["Solana devnet"]):::chain
+  PROG["perpathon program"]:::chain
+  PM["pm-AMM program"]:::chain
+  PV["Pyth Pro verifier"]:::chain
+
   UI --> W
-  W -->|"signed transactions"| Chain
-  P -->|"signed price"| PYTH["Pyth Pro API"]
-  H -->|"candles"| PYTH
-  R --> RPC["RPC provider"]
-  RPC --- Chain
-  K["Keeper, TypeScript"] -->|"cranks, makes and seeds markets"| Chain
+  UI -->|"prices, candles, chain reads, faucet"| API
+  API -->|"signed price, candles"| PYTH
+  API --> RPC
+  RPC -->|"reads"| DEV
+  W -->|"signed transactions"| DEV
+  K -->|"cranks races, makes and seeds markets"| DEV
+  DEV --> PROG
+  DEV -->|"bets swap on pm-AMM directly"| PM
+  PROG -->|"CPI: create and resolve markets"| PM
+  PROG -->|"CPI: verify_message"| PV
 ```
 
 | Part | What it is | Where |
@@ -56,10 +53,10 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
   direction LR
+  state "LIVE (run_checkpoint ends each stage)" as LIVE
   [*] --> REGISTRATION: create_league
   REGISTRATION --> LIVE: start_league (start time passed, 2 or more players)
   REGISTRATION --> CANCELLED: start_league (fewer than 2 players)
-  LIVE --> LIVE: run_checkpoint
   LIVE --> FINISHED: last run_checkpoint
   FINISHED --> [*]: claim, claim_creator_fee, resolve_spectator_market
   CANCELLED --> [*]: claim refunds the buy-in
