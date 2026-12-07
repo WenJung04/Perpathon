@@ -17,9 +17,9 @@ Facts that shape the plan: a Sprint is 4 checkpoints, 10 minutes apart (race tim
 
 | # | Do | Look for |
 | --- | --- | --- |
-| 1 | Open `/` without a wallet. | Navy header with the market strip under it (SOL, BTC and ETH with live price and 24h change, all three visible at 375 px), yellow "Devnet, play money" pill, "Outlast the market.", three market cards with sparklines, the Races table or "No races yet". A race in registration shows the price chart beside the join panel. No red errors in the console, no 429 in the Network tab. `/stats` loads from the header link (zeros are fine). |
+| 1 | Open `/` without a wallet. | Dark header with the market strip under it (SOL, BTC and ETH with live price and 24h change, all three visible at 375 px), a sun/moon switch for light and dark mode, "Outlast the market.", three market cards with sparklines, the Races table or "No races yet". A race in registration shows the price chart beside the join panel. No red errors in the console, no 429 in the Network tab. `/stats` loads from the header link (zeros are fine). |
 | 2 | Connect Phantom, then Solflare (second browser). | Wallet button shows the short address; reload keeps the connection. The modal lists both wallets. |
-| 3 | "Get test USDC" (header or the navy strip) with each wallet. | Balance shows 1,000 mUSDC within a few seconds. A second request inside an hour answers with the faucet's own words (not a crash). |
+| 3 | "Get mUSDC" (header or the strip near the bottom of the lobby) with each wallet. | Balance shows 1,000 mUSDC within a few seconds. A second request inside an hour answers with the faucet's own words (not a crash). |
 | 4 | Phantom (keeper wallet): "Create a race", Sprint, start in 6 minutes. Approve once. | The race appears in the table within about 5 s and opens at `/league/<pk>`. The page title and the lobby row both say "Sprint NNNN". |
 | 5 | Right away, in a terminal: `npm run keeper -- --league <pk> --once` (dry run, sends nothing), then `npm run keeper -- --league <pk> --send`. Leave it running. | Dry run prints the plan. With `--send` the log shows markets created and seeded as runners join. First time the keeper sends for real: watch it. |
 | 6 | Join with Phantom and with Solflare ("Join for 10 mUSDC"). | The runner count rises on the lobby row and the league page without a reload (polling). Do the Solflare steps in Solflare itself: join, trade and bet each have to prompt and confirm there. |
@@ -50,7 +50,7 @@ Facts that shape the plan: a Sprint is 4 checkpoints, 10 minutes apart (race tim
 - [ ] Production deployed (`vercel --prod`) and part A done on it or on the preview with the same settings. The production URL has no Vercel login wall for friends.
 - [ ] `RPC_UPSTREAM_URL` set on Vercel (Sensitive) to a dedicated devnet RPC with a key of its own. The browser reaches it only through `/api/rpc`; leave `NEXT_PUBLIC_RPC_URL` unset. Redeploy after changing it.
 - [ ] Keeper wallet: at least 1 SOL and 450 mUSDC (50 per market for the first 8 runners, from the faucet in 1,000 chunks).
-- [ ] Tell friends: install Phantom or Solflare, switch to devnet, get SOL at faucet.solana.com before the evening, then use "Get test USDC" on the site. Ask for 4 to 8 runners.
+- [ ] Tell friends: install Phantom or Solflare, switch to devnet, get SOL at faucet.solana.com before the evening, then use "Get mUSDC" on the site. Ask for 4 to 8 runners.
 - [ ] A hotspot or a wired connection for the recording machine, OBS (or Loom) at 1080p, two browser windows (host wallet and a viewer wallet), a third window with the Solana Explorer.
 
 **Run it** (T is the moment you create the race)

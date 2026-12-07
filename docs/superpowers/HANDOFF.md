@@ -25,7 +25,7 @@ Read this first in a new session, then the Plan 2 ledger. It replaces re-reading
   - Task briefs: `task-N-brief.md` (already extracted for 1–8). Reports: `task-N-report.md`.
   - Plan 1 ledger and reports: `.superpowers/sdd/2026-12-04-perpathon-program/`. Plan 2 references task-10a/10b reports there.
 - **Design:** `docs/design/{league-page,lobby}.dc.html` (mockups) and the Claude Design canvas https://claude.ai/artifact/HJ7uZQMdN16mEk8DivdBJm.
-  - Look: race-day signage. Navy `#0C1633`, course blue `#1F4FFF`, finish yellow `#FFC800`, ground `#F3F5FA`; Big Shoulders (Display cut) + Public Sans.
+  - Look: first drafted as race-day signage (navy and yellow, Big Shoulders). Since 7 Dec the site uses the "Midnight" design: near-black ground, gold accent, Cormorant Garamond display, Inter, JetBrains Mono numbers; light mode is the same layout on white (8 Dec). The mockups in `docs/design/` are the first draft and no longer match the look.
 
 ## Environment rules (agents need these in their prompts)
 - **Program build/test** only via `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/c/Perpathon && ./scripts/build.sh'` (or `./scripts/test.sh -p perpathon`). /mnt/c is root-owned, so builds go to `~/perpathon-target`. Agave 4.x is used via `scripts/lib/agave.sh`, since plain `solana` may still be 3.1.10.

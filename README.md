@@ -115,7 +115,7 @@ What is on chain is real, though: [`/stats`](https://perpathon.vercel.app/stats)
 
 **A full-size race, run on devnet** (6 to 7 Dec 2026, Sprint 6110, with our own bot wallets): 9 runners paid 10 mUSDC each into a 90 mUSDC pot; 3 checkpoints, 7 minutes apart; the keeper made and seeded 8 survival markets with 50 mUSDC each; 2 runners survived (final stacks 10,188.73 and 9,846.88 chips) and 7 were cut. After the last checkpoint the keeper had the program resolve all 8 markets, claimed the creator fee (4.5 mUSDC, 5% of the pot) and swept the market authority.
 
-**Tests** (as of 8 Dec 2026). Rust: 114 test functions (42 inside the program's source and 72 in its integration tests), among them LiteSVM integration tests that load the same SBPFv3 program that is deployed. Website: 714 tests (vitest). Client package: 68. Scripts and keeper: 110. Plus a devnet smoke test that runs a 3-runner league through every instruction. Run them as in [docs/DEVELOPING.md](docs/DEVELOPING.md).
+**Tests** (as of 8 Dec 2026). Rust: 114 test functions (42 inside the program's source and 72 in its integration tests), among them LiteSVM integration tests that load the same SBPFv3 program that is deployed. Website: 769 tests (vitest). Client package: 68. Scripts and keeper: 110. Plus a devnet smoke test that runs a 3-runner league through every instruction. Run them as in [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 ## Roadmap
 

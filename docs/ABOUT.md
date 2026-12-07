@@ -48,15 +48,15 @@ Runners claim their own payouts from their own wallets. Our bots did not claim i
 2. **Composability.** Our program is the creator and resolver of the pm-AMM markets. It signs for them through a PDA and calls pm-AMM by CPI, so the markets exist and settle with no human in the loop. The pm-AMM program is untouched.
 3. **Mobile wallets and speed.** Phantom and Solflare work and the layout is built for a phone, so a spectator can bet from where they are, with confirmations in seconds.
 
-## What we built (counted on 7 Dec 2026, from `git ls-files`)
+## What we built (counted on 8 Dec 2026, from `git ls-files`)
 
 | | |
 | --- | --- |
 | Program (Rust, Anchor) | 11 instructions, 2,913 lines of source and 4,247 lines of tests; 114 test functions, including LiteSVM tests that load the same SBPFv3 binary that is deployed |
-| Website (Next.js, no database) | 7,184 lines of TypeScript and 7,373 lines of tests; 714 tests; pages for the lobby, each race and `/stats`; four server routes (price, RPC relay, faucet, history) |
+| Website (Next.js, no database) | 7,291 lines of TypeScript and 7,585 lines of tests; 769 tests; light and dark mode; pages for the lobby, each race and `/stats`; four server routes (price, RPC relay, faucet, history) |
 | Client package | 68 tests |
 | Keeper and scripts | 110 tests; the keeper starts races, runs checkpoints, liquidates, creates and seeds the markets, resolves them, takes the seed liquidity back, claims the fee and sweeps |
-| Time | 85 commits since 3 Dec 2026; everything here was written for this hackathon |
+| Time | More than 90 commits since 3 Dec 2026; everything here was written for this hackathon |
 
 ## Design and risk decisions
 
