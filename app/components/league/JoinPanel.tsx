@@ -17,11 +17,11 @@ import { BUSY_LABEL, type Busy } from "./busy";
 export const panelButton =
   "inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold no-underline disabled:opacity-60";
 const primary = `${panelButton} bg-course text-onaccent hover:bg-finish hover:text-onaccent`;
-const dark = `${panelButton} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink`;
+const dark = `${panelButton} border border-rule bg-raised text-ink hover:bg-raised-hover hover:text-ink`;
 
 /**
- * The registration card: "Join for 10 test USDC" (an unpriced `join_league`) for a wallet that can pay, or the step the
- * wallet is missing (connect, test USDC, devnet SOL). Closes with the start time on the chain clock, or when full.
+ * The registration card: "Join for 10 mUSDC" (an unpriced `join_league`) for a wallet that can pay, or the step the
+ * wallet is missing (connect, mUSDC, devnet SOL). Closes with the start time on the chain clock, or when full.
  */
 export function JoinPanel({
   address,
@@ -47,7 +47,7 @@ export function JoinPanel({
 
   const slot = wallet.publicKey ? league.players.find((p) => p.owner.equals(wallet.publicKey!)) : undefined;
   const joined = !!slot || justJoined;
-  const buyIn = `${formatUsdc(league.buyIn)} test USDC`;
+  const buyIn = `${formatUsdc(league.buyIn)} mUSDC`;
   const closed = nowSecs >= league.startTs;
   const full = league.playerCount >= MAX_PLAYERS;
   const state = joinState({ connected: !!wallet.publicKey, joined, buyIn: league.buyIn, funds });
@@ -112,7 +112,7 @@ export function JoinPanel({
         )}
         {state === "need-usdc" && (
           <a href={GET_STARTED_HREF} className={dark}>
-            Get test USDC first
+            Get mUSDC first
           </a>
         )}
         {state === "need-sol" && (

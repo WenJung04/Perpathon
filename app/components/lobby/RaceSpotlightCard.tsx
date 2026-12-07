@@ -19,7 +19,7 @@ export function RaceSpotlightCard({ spotlight, onCreate }: { spotlight: Spotligh
   const live = spotlight.kind === "live";
   const href = `/league/${address.toBase58()}`;
   const count = (status: string) => league.players.filter((p) => p.status === status).length;
-  const pot = `${formatUsdc(league.pot)} test USDC`;
+  const pot = `${formatUsdc(league.pot)} mUSDC`;
   const top = topStackChips(league);
 
   return (

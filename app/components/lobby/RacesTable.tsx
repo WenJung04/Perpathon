@@ -82,7 +82,7 @@ export function RacesTable({
                     {runnersLabel(league)}
                   </span>
                   <span role="cell" className="num font-semibold max-md:row-start-3 max-md:text-right md:text-right">
-                    {formatUsdc(league.pot)} test USDC
+                    {formatUsdc(league.pot)} mUSDC
                   </span>
                   <span role="cell" className="justify-self-end max-md:col-start-2 max-md:row-start-1">
                     <Link

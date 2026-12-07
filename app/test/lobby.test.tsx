@@ -190,13 +190,13 @@ describe("lobby: races table", () => {
     expect(within(rows[0]!).getByRole("link", { name: "Sprint 0012" })).toHaveAttribute("href", `/league/${l.address.toBase58()}`);
     expect(within(rows[0]!).getByText("Live, checkpoint 3 of 4")).toBeInTheDocument();
     expect(within(rows[0]!).getByText("16 of 24 left")).toBeInTheDocument();
-    expect(within(rows[0]!).getByText("240 test USDC")).toBeInTheDocument();
+    expect(within(rows[0]!).getByText("240 mUSDC")).toBeInTheDocument();
     expect(within(rows[0]!).getByRole("link", { name: "Watch Sprint 0012" })).toHaveAttribute("href", `/league/${l.address.toBase58()}`);
 
     expect(within(rows[1]!).getByRole("link", { name: "Sprint 0013" })).toHaveAttribute("href", `/league/${s.address.toBase58()}`);
     expect(within(rows[1]!).getByText("Starts in 08:12")).toBeInTheDocument();
     expect(within(rows[1]!).getByText("14 joined")).toBeInTheDocument();
-    expect(within(rows[1]!).getByText("140 test USDC")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("140 mUSDC")).toBeInTheDocument();
     expect(within(rows[1]!).getByRole("link", { name: "Join Sprint 0013" })).toBeInTheDocument();
 
     expect(within(rows[2]!).getByRole("link", { name: "Marathon 0002" })).toHaveAttribute("href", `/league/${m.address.toBase58()}`);
@@ -242,7 +242,7 @@ describe("lobby: next race card", () => {
     const card = await screen.findByRole("article", { name: "Next race: Sprint 0013" });
     expect(within(card).getByText("08:12")).toBeInTheDocument();
     expect(within(card).getByText("14 of 48")).toBeInTheDocument();
-    expect(within(card).getByText("10 test USDC")).toBeInTheDocument();
+    expect(within(card).getByText("10 mUSDC")).toBeInTheDocument();
     expect(within(card).getByText("4, every 10 minutes")).toBeInTheDocument();
     expect(within(card).getByText("Up to 8 runners")).toBeInTheDocument();
   });
@@ -273,22 +273,22 @@ describe("lobby: next race card", () => {
     expect(h.sendTx).not.toHaveBeenCalled();
   });
 
-  it("with no test USDC says to get test USDC first", async () => {
+  it("with no mUSDC says to get mUSDC first", async () => {
     connect(0n);
     serve(starting());
     render(<Home />);
     const card = await screen.findByRole("article", { name: "Next race: Sprint 0013" });
-    const link = within(card).getByRole("link", { name: "Get test USDC first" });
+    const link = within(card).getByRole("link", { name: "Get mUSDC first" });
     expect(link).toHaveAttribute("href", "#get-started");
     expect(within(card).queryByRole("button", { name: /Join for/ })).not.toBeInTheDocument();
   });
 
-  it("with less test USDC than the buy-in also says to get test USDC first", async () => {
+  it("with less mUSDC than the buy-in also says to get mUSDC first", async () => {
     connect(9_999_999n);
     serve(starting());
     render(<Home />);
     const card = await screen.findByRole("article", { name: "Next race: Sprint 0013" });
-    expect(within(card).getByRole("link", { name: "Get test USDC first" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Get mUSDC first" })).toBeInTheDocument();
   });
 
   it("with no SOL links to faucet.solana.com", async () => {
@@ -302,12 +302,12 @@ describe("lobby: next race card", () => {
     expect(within(card).queryByRole("button", { name: /Join for/ })).not.toBeInTheDocument();
   });
 
-  it("with neither test USDC nor SOL points at both", async () => {
+  it("with neither mUSDC nor SOL points at both", async () => {
     connect(0n, 0);
     serve(starting());
     render(<Home />);
     const card = await screen.findByRole("article", { name: "Next race: Sprint 0013" });
-    expect(within(card).getByRole("link", { name: "Get test USDC first" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Get mUSDC first" })).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Get devnet SOL" })).toHaveAttribute("href", "https://faucet.solana.com");
   });
 
@@ -326,7 +326,7 @@ describe("lobby: next race card", () => {
     h.sendTx.mockResolvedValue({ signature: "sig" });
     render(<Home />);
     const card = await screen.findByRole("article", { name: "Next race: Sprint 0013" });
-    fireEvent.click(within(card).getByRole("button", { name: "Join for 10 test USDC" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Join for 10 mUSDC" }));
 
     await within(card).findByText("You are in this race");
     expect(h.sendTx).toHaveBeenCalledTimes(1);
@@ -347,9 +347,9 @@ describe("lobby: next race card", () => {
     h.sendTx.mockRejectedValue(new UserFacingError("program", "League is full"));
     render(<Home />);
     const card = await screen.findByRole("article", { name: "Next race: Sprint 0013" });
-    fireEvent.click(within(card).getByRole("button", { name: "Join for 10 test USDC" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Join for 10 mUSDC" }));
     expect(await within(card).findByRole("alert")).toHaveTextContent("League is full");
-    expect(within(card).getByRole("button", { name: "Join for 10 test USDC" })).toBeEnabled();
+    expect(within(card).getByRole("button", { name: "Join for 10 mUSDC" })).toBeEnabled();
   });
 
   it("does not offer a second join to a wallet that is already in", async () => {
@@ -379,7 +379,7 @@ describe("lobby: race spotlight (no race is open)", () => {
     const card = await screen.findByRole("article", { name: "Live now: Sprint 0012" });
     expect(within(card).getByText("3 of 4")).toBeInTheDocument(); // checkpoint 3 of 4 is the next one
     expect(within(card).getByText("16 of 24")).toBeInTheDocument();
-    expect(within(card).getByText("240 test USDC")).toBeInTheDocument();
+    expect(within(card).getByText("240 mUSDC")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Watch the race" })).toHaveAttribute("href", `/league/${run.address.toBase58()}`);
     expect(screen.queryByRole("article", { name: "No race is open" })).not.toBeInTheDocument();
   });
@@ -393,7 +393,7 @@ describe("lobby: race spotlight (no race is open)", () => {
     const card = await screen.findByRole("article", { name: "Finished race: Sprint 0011" });
     expect(within(card).getByText("5 of 30")).toBeInTheDocument();
     expect(within(card).getByText("14,210 chips")).toBeInTheDocument();
-    expect(within(card).getByText("300 test USDC")).toBeInTheDocument();
+    expect(within(card).getByText("300 mUSDC")).toBeInTheDocument();
     expect(within(card).getByText("212")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "See the results" })).toHaveAttribute("href", `/league/${done.address.toBase58()}`);
   });
@@ -427,11 +427,11 @@ describe("lobby: get started strip", () => {
     return fetchMock;
   };
 
-  it("is the target of the header's Get test USDC link and links to the SOL faucet", async () => {
+  it("is the target of the header's Get mUSDC link and links to the SOL faucet", async () => {
     render(<Home />);
     const strip = screen.getByRole("region", { name: "Get started" });
     expect(strip).toHaveAttribute("id", "get-started");
-    expect(within(strip).getByText(/Grab 1,000 test USDC and a little devnet SOL/)).toBeInTheDocument();
+    expect(within(strip).getByText(/Grab 1,000 mUSDC \(PREDICT's mock USDC\) and a little devnet SOL/)).toBeInTheDocument();
     const sol = within(strip).getByRole("link", { name: "Get devnet SOL" });
     expect(sol).toHaveAttribute("href", "https://faucet.solana.com");
     expect(sol).toHaveAttribute("target", "_blank");
@@ -440,7 +440,7 @@ describe("lobby: get started strip", () => {
   it("asks a visitor without a wallet to connect one", async () => {
     const fetchMock = stubFaucet({ status: 200, body: { ok: true } });
     render(<Home />);
-    fireEvent.click(within(screen.getByRole("region", { name: "Get started" })).getByRole("button", { name: "Connect a wallet to get test USDC" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Get started" })).getByRole("button", { name: "Connect a wallet to get mUSDC" }));
     expect(h.setVisible).toHaveBeenCalledWith(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -450,8 +450,8 @@ describe("lobby: get started strip", () => {
     const fetchMock = stubFaucet({ status: 200, body: { ok: true } });
     render(<Home />);
     const strip = screen.getByRole("region", { name: "Get started" });
-    fireEvent.click(within(strip).getByRole("button", { name: "Get test USDC" }));
-    expect(await within(strip).findByRole("status")).toHaveTextContent("Test USDC is on its way");
+    fireEvent.click(within(strip).getByRole("button", { name: "Get mUSDC" }));
+    expect(await within(strip).findByRole("status")).toHaveTextContent("mUSDC is on its way");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/faucet");
@@ -465,7 +465,7 @@ describe("lobby: get started strip", () => {
     stubFaucet({ status: 429, body: { ok: false, error: "Try again in 52 minutes" } });
     render(<Home />);
     const strip = screen.getByRole("region", { name: "Get started" });
-    fireEvent.click(within(strip).getByRole("button", { name: "Get test USDC" }));
+    fireEvent.click(within(strip).getByRole("button", { name: "Get mUSDC" }));
     expect(await within(strip).findByRole("alert")).toHaveTextContent("Try again in 52 minutes");
   });
 
@@ -474,7 +474,7 @@ describe("lobby: get started strip", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
     render(<Home />);
     const strip = screen.getByRole("region", { name: "Get started" });
-    fireEvent.click(within(strip).getByRole("button", { name: "Get test USDC" }));
+    fireEvent.click(within(strip).getByRole("button", { name: "Get mUSDC" }));
     expect(await within(strip).findByRole("alert")).toHaveTextContent("Could not reach the faucet, try again");
   });
 });
@@ -496,7 +496,7 @@ describe("CreateRaceDialog", () => {
     expect(marathon).not.toBeChecked();
     expect(within(dialog).getByText("4 checkpoints, one every 10 minutes")).toBeInTheDocument();
     expect(within(dialog).getByText("4 checkpoints, one every 24 hours")).toBeInTheDocument();
-    for (const text of ["10 test USDC", "20x", "2.5%", "Bottom 25%", "5%", "0.32 SOL"]) {
+    for (const text of ["10 mUSDC", "20x", "2.5%", "Bottom 25%", "5%", "0.32 SOL"]) {
       expect(within(dialog).getAllByText(text).length).toBeGreaterThan(0);
     }
   });

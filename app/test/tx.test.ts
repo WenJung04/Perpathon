@@ -292,7 +292,7 @@ describe("sendPriced", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("tells a wallet without SOL from a wallet without test USDC", async () => {
+  it("tells a wallet without SOL from a wallet without mUSDC", async () => {
     const sol = base();
     sol.connection.sendRawTransaction.mockRejectedValue(
       simulationError("Simulation failed", ["Attempt to debit an account but found no record of a prior credit."]),
@@ -305,7 +305,7 @@ describe("sendPriced", () => {
     );
     const error = (await sendPriced(() => [transferIx()], usdc.options).catch((e: unknown) => e)) as UserFacingError;
     expect(error.code).toBe("insufficient-usdc");
-    expect(error.message).toMatch(/test USDC/);
+    expect(error.message).toMatch(/mUSDC/);
   });
 
   it("surfaces a hanging price fetch as a timeout, without signing", async () => {

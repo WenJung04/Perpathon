@@ -113,7 +113,7 @@ describe("the stats page", () => {
     expect(h.getMultipleAccountsInfo.mock.calls[0]![0]).toHaveLength(2);
   });
 
-  it("links the program, pm-AMM and the test USDC mint", async () => {
+  it("links the program, pm-AMM and the mUSDC mint", async () => {
     h.fetchAllLeagues.mockResolvedValue([]);
     render(<StatsPage />);
     await settle();

@@ -10,7 +10,7 @@ import { BUSY_LABEL, type Busy } from "./busy";
 import { panelButton } from "./JoinPanel";
 
 /**
- * A cancelled race: "This race was cancelled. Claim your 10 test USDC back." For a runner who has not been refunded, the
+ * A cancelled race: "This race was cancelled. Claim your 10 mUSDC back." For a runner who has not been refunded, the
  * button sends `claim` (the program refunds the buy-in of a cancelled league).
  */
 export function CancelledPanel({ address, league, onChanged }: { address: PublicKey; league: LeagueView; onChanged: () => void }) {
@@ -23,7 +23,7 @@ export function CancelledPanel({ address, league, onChanged }: { address: Public
   const [claimed, setClaimed] = useState(false);
 
   const slot = wallet.publicKey ? league.players.find((p) => p.owner.equals(wallet.publicKey!)) : undefined;
-  const amount = `${formatUsdc(league.buyIn)} test USDC`;
+  const amount = `${formatUsdc(league.buyIn)} mUSDC`;
 
   const claim = async () => {
     if (!wallet.publicKey) return;
@@ -43,7 +43,7 @@ export function CancelledPanel({ address, league, onChanged }: { address: Public
   let action;
   if (!wallet.publicKey) {
     action = (
-      <button type="button" className={`${panelButton} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink`} onClick={() => setVisible(true)}>
+      <button type="button" className={`${panelButton} border border-rule bg-raised text-ink hover:bg-raised-hover hover:text-ink`} onClick={() => setVisible(true)}>
         Connect a wallet to claim
       </button>
     );

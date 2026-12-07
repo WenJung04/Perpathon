@@ -12,7 +12,7 @@ import { SOL_FAUCET_URL } from "./GetStarted";
 
 export type JoinState = "connect" | "joined" | "checking" | "need-usdc" | "need-sol" | "ready";
 
-/** What the join button should be, from the wallet and what it holds. Order matters: no wallet, already in, no test USDC, no SOL. */
+/** What the join button should be, from the wallet and what it holds. Order matters: no wallet, already in, no mUSDC, no SOL. */
 export function joinState(args: { connected: boolean; joined: boolean; buyIn: bigint; funds: Funds }): JoinState {
   const { connected, joined, buyIn, funds } = args;
   if (!connected) return "connect";
@@ -32,14 +32,14 @@ const BUSY_LABEL: Record<TxStatus | "preparing", string> = {
 };
 
 const wide = "inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold no-underline";
-const dark = `${wide} border border-rule bg-raised text-ink hover:bg-[#1f2535] hover:text-ink disabled:opacity-60`;
+const dark = `${wide} border border-rule bg-raised text-ink hover:bg-raised-hover hover:text-ink disabled:opacity-60`;
 const outlined = `${wide} border border-rule bg-panel text-ink hover:bg-raised hover:text-ink`;
 /** The card's two button styles, for the spotlight card beside it. */
 export { dark as cardDark, outlined as cardOutlined };
 
 /**
  * The yellow-topped card for the nearest open race: its countdown and terms, and one button whose meaning follows the
- * wallet: connect, get test USDC, get SOL, or join (an unpriced `join_league`). `entry` is `null` when no race is open.
+ * wallet: connect, get mUSDC, get SOL, or join (an unpriced `join_league`). `entry` is `null` when no race is open.
  */
 export function NextRaceCard({
   entry,
@@ -91,7 +91,7 @@ export function NextRaceCard({
   const name = raceName(league);
   const status = raceStatus(league, nowSecs);
   const countdown = formatCountdown(status.secsToStart ?? 0);
-  const buyIn = `${formatUsdc(league.buyIn)} test USDC`;
+  const buyIn = `${formatUsdc(league.buyIn)} mUSDC`;
   const joined = hasJoined(league, wallet.publicKey) || justJoined === address.toBase58();
   const state = joinState({ connected: !!wallet.publicKey, joined, buyIn: league.buyIn, funds });
   const lowSol = funds.lamports !== null && funds.lamports < LOW_SOL_LAMPORTS;
@@ -157,7 +157,7 @@ export function NextRaceCard({
         )}
         {state === "need-usdc" && (
           <a href="#get-started" className={dark}>
-            Get test USDC first
+            Get mUSDC first
           </a>
         )}
         {state === "need-sol" && (

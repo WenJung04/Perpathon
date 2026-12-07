@@ -191,7 +191,7 @@ function SettledRows({ settled }: { settled: SettledMarket[] }) {
 const PROOF: { label: string; address: string }[] = [
   { label: "Perpathon program", address: PROGRAM_ID.toBase58() },
   { label: "pm-AMM program", address: PM_AMM_PROGRAM_ID.toBase58() },
-  { label: "Test USDC mint", address: MINT.toBase58() },
+  { label: "mUSDC mint", address: MINT.toBase58() },
 ];
 
 /** The stats page: totals over every race, a row per race and the settled survival markets, all read from the chain. */

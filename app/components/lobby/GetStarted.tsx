@@ -11,8 +11,8 @@ export const SOL_FAUCET_URL = "https://faucet.solana.com";
 type Notice = { kind: "ok" | "error"; text: string } | null;
 
 /**
- * The navy "Get started" strip. It is the target of the header's "Get test USDC" link (`#get-started`):
- * one click asks the faucet route for test mUSDC for the connected wallet; devnet SOL comes from faucet.solana.com.
+ * The navy "Get started" strip. It is the target of the header's "Get mUSDC" link (`#get-started`):
+ * one click asks the faucet route for mUSDC for the connected wallet; devnet SOL comes from faucet.solana.com.
  */
 export function GetStarted({ funds }: { funds: Pick<Funds, "refresh"> }) {
   const { publicKey } = useWallet();
@@ -29,7 +29,7 @@ export function GetStarted({ funds }: { funds: Pick<Funds, "refresh"> }) {
     setNotice(null);
     try {
       await requestTestUsdc(publicKey.toBase58());
-      setNotice({ kind: "ok", text: "Test USDC is on its way. It shows up in a few seconds." });
+      setNotice({ kind: "ok", text: "mUSDC is on its way. It shows up in a few seconds." });
       void funds.refresh();
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof FaucetError ? error.message : FAUCET_UNREACHABLE });
@@ -44,7 +44,7 @@ export function GetStarted({ funds }: { funds: Pick<Funds, "refresh"> }) {
       aria-label="Get started"
       className="flex flex-wrap items-center gap-x-6 gap-y-4 rounded-[14px] border border-line bg-panel px-5 py-[22px] text-ink sm:px-6"
     >
-      <p className="m-0 flex-[1_1_360px] text-[17px]">New here? Grab 1,000 test USDC and a little devnet SOL, then join any race.</p>
+      <p className="m-0 flex-[1_1_360px] text-[17px]">New here? Grab 1,000 mUSDC (PREDICT's mock USDC) and a little devnet SOL, then join any race.</p>
       <button
         type="button"
         disabled={busy}
@@ -52,7 +52,7 @@ export function GetStarted({ funds }: { funds: Pick<Funds, "refresh"> }) {
         onClick={onClick}
         className="inline-flex min-h-11 items-center rounded-full bg-course px-[18px] py-3 font-bold text-onaccent hover:bg-finish disabled:opacity-60"
       >
-        {busy ? "Asking the faucet" : publicKey ? "Get test USDC" : "Connect a wallet to get test USDC"}
+        {busy ? "Asking the faucet" : publicKey ? "Get mUSDC" : "Connect a wallet to get mUSDC"}
       </button>
       <a
         href={SOL_FAUCET_URL}

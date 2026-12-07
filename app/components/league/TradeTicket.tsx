@@ -301,7 +301,7 @@ export function TradeTicket({
         disabled={blocked}
         aria-busy={busy !== null}
         className={`inline-flex min-h-12 w-full items-center justify-center rounded-full px-4 py-3.5 text-base font-bold text-onaccent disabled:opacity-60 ${
-          side === "long" ? "bg-long hover:bg-[#8adcab]" : "bg-short hover:bg-[#f48a87]"
+          side === "long" ? "bg-long hover:bg-long-hover" : "bg-short hover:bg-short-hover"
         }`}
         onClick={submit}
       >
