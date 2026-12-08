@@ -14,6 +14,8 @@ Everyone buys in with 10 mUSDC and gets the same 10,000 chips. You can trade SOL
 | Stats of everything that ran | `/stats` on the live site |
 | Run it yourself | [docs/DEVELOPING.md](docs/DEVELOPING.md) |
 
+**Try it during judging:** a script opens a new race about every hour, with 15 minutes to join and then three 15-minute stages. Use a devnet wallet with a little SOL, press Get mUSDC, and join. Four runners in each of these races are our own bots, so they are not users.
+
 ## The problem
 
 - **Leverage punishes beginners.** One wick can wipe out a whole margin account, so most people never learn to trade it.
