@@ -112,7 +112,7 @@ We would rather you read these here than find them. Everything runs on devnet wi
 
 ## Evidence
 
-Perpathon has no outside players yet. Every race on chain so far was played by our own test bot wallets and the builder's own wallet, on devnet, to test the program, the keeper and the website. We would rather say so than count them as users.
+As of 8 Dec 2026, Perpathon had no outside players: every race on chain up to then was played by our own test bot wallets and the builder's own wallet, on devnet, to test the program, the keeper and the website. We would rather say so than count them as users.
 
 What is on chain is real, though: [`/stats`](https://perpathon.vercel.app/stats) reads every race, trade, settled survival market and claim straight from the League accounts and links each to Solana Explorer. It counts everything, bots included, and the totals grow with every race that is run.
 
