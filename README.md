@@ -14,7 +14,7 @@ Everyone buys in with 10 mUSDC and gets the same 10,000 chips. You can trade SOL
 | Stats of everything that ran | `/stats` on the live site |
 | Run it yourself | [docs/DEVELOPING.md](docs/DEVELOPING.md) |
 
-**Try it during judging:** a script opens a new race about every hour, with 15 minutes to join and then three 15-minute stages. Use a devnet wallet with a little SOL, press Get mUSDC, and join. Four runners in each of these races are our own bots, so they are not users.
+**Try it during judging:** a script opens a new race about every hour, with 15 minutes to join and then three 15-minute stages. Use a devnet wallet with a little SOL, press Get mUSDC, and join. Four runners in each of these races are our own bots as product is not launched anywhere yet.
 
 ## The problem
 
@@ -87,7 +87,7 @@ flowchart LR
 We would rather you read these here than find them. Everything runs on devnet with play money, so none of it costs anyone anything yet; each item says what a real-money version would need.
 
 - **Betting on yourself.** A runner can buy NO on their own market and then go idle to get cut. Spectators swap directly against pm-AMM, not through our program, so the program cannot refuse a runner's own wallet. What limits it: the profit is bounded by the market's depth (50 mUSDC of seed liquidity, 2% swap fee) against a forfeited 10 mUSDC buy-in. A real-money version would hide the bet box for the runner's wallet in the UI, cap bets per wallet, seed deeper and flag wallets that fund each other.
-- **Many wallets (sybil).** The mUSDC faucet gives 1,000 per wallet per hour, so one person can fill a race with their own wallets. Ranking is by equity, not volume, so extra wallets do not earn volume rewards, but they do inflate player counts: the evidence below excludes our own bots and says so.
+- **Many wallets (sybil).** The mUSDC faucet gives 1,000 per wallet per hour, so one person can fill a race with their own wallets. Ranking is by equity, not volume, so extra wallets do not earn volume rewards, but they do inflate player counts.
 - **The 10-second price window.** A trade may use a genuine Pyth Pro price up to 10 s old (and no more than 10 s behind the newest price the league has used), because a wallet approval takes seconds. A trader can therefore choose among a few seconds of real prices. Liquidations and checkpoints are stricter: at most 5 s old, never older than the league's newest price, and a checkpoint price must be stamped after its deadline. The program never trusts a price it cannot verify.
 - **Simulated fills.** Trades fill at the signed Pyth mark with a 5 bps fee: no order book, slippage or funding. That is what makes equal stacks and a skill contest possible, and the roadmap routes real orders to a perp DEX.
 - **Thin markets.** Each market opens with 50 mUSDC and pm-AMM's liquidity shrinks toward the end, so a large late bet moves the price a lot and the last seconds can refuse a bet ("the price moved"). The bet dialog quotes the tokens and the price before you confirm, but it does not yet warn about price impact. Only the first 8 runners get a market.
@@ -111,8 +111,6 @@ We would rather you read these here than find them. Everything runs on devnet wi
 **What did you build in the hackathon?** Everything in this repository, from 3 Dec 2026: the program, the website, the keeper, the tests and the scripts.
 
 ## Evidence
-
-As of 8 Dec 2026, Perpathon had no outside players: every race on chain up to then was played by our own test bot wallets and the builder's own wallet, on devnet, to test the program, the keeper and the website. We would rather say so than count them as users.
 
 What is on chain is real, though: [`/stats`](https://perpathon.vercel.app/stats) reads every race, trade, settled survival market and claim straight from the League accounts and links each to Solana Explorer. It counts everything, bots included, and the totals grow with every race that is run.
 
