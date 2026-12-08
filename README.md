@@ -67,12 +67,12 @@ flowchart LR
   P -->|CPI: verify price| Y[Pyth Pro verifier]
   B -->|/api/price| S[Next.js server: holds the Pyth key]
   B -->|/api/rpc, allowlisted| S
-  S --> R[RPC provider]
+  S --> R[Helius RPC]
   K[Keeper: TypeScript, runs at events] -->|cranks, creates markets| P
 ```
 
 - **Program** (Rust, Anchor): one zero-copy `League` account per race, up to 48 runners. 11 instructions: `create_league`, `join_league`, `start_league`, `trade`, `liquidate`, `run_checkpoint`, `claim`, `claim_creator_fee`, `create_spectator_market`, `resolve_spectator_market`, `sweep_market_authority`.
-- **Website:** reads the chain straight from the browser and keeps no database. The Pyth key and the RPC provider's key stay on the server; the browser reaches the chain through an allowlisted relay at `/api/rpc`.
+- **Website:** reads the chain straight from the browser and keeps no database. The Pyth key and the Helius key stay on the server; the browser reaches the chain through an allowlisted relay at `/api/rpc`.
 - **Keeper:** a Node script that starts races, runs checkpoints, liquidates and makes the survival markets (only the creator wallet can make those). It is a convenience, not an authority: it can be replaced by anyone pressing the buttons on the race page.
 
 | | Devnet address |

@@ -20,7 +20,7 @@ flowchart TB
   W["Wallet<br/>Phantom or Solflare"]:::site
   API["Next.js server on Vercel<br/>/api/price, /api/rpc (allowlisted),<br/>/api/history, /api/faucet"]:::site
   PYTH["Pyth Pro API"]:::outside
-  RPC["RPC provider"]:::outside
+  RPC["Helius RPC"]:::outside
   K["Keeper (TypeScript)"]:::outside
   DEV(["Solana devnet"]):::chain
   PROG["perpathon program"]:::chain
@@ -176,7 +176,7 @@ It does not send anything without `--send`; by default it only prints what it wo
 
 ## 10. The website
 
-- It reads league accounts straight from the chain through `/api/rpc`, a relay that forwards only the few read methods and the Perpathon transactions the app sends, with their parameters checked and per-address and global rate limits (`app/lib/server/rpc-relay.ts`). The RPC provider's key and the Pyth key never reach the browser.
+- It reads league accounts straight from the chain through `/api/rpc`, a relay that forwards only the few read methods and the Perpathon transactions the app sends, with their parameters checked and per-address and global rate limits (`app/lib/server/rpc-relay.ts`). The Helius key and the Pyth key never reach the browser.
 - One shared price store feeds every price on a screen (header strip, chart heading, trade ticket), so a screen never shows two different prices for one coin.
 - Trades are sent with `sendPriced` (`app/lib/tx.ts`), which fetches a fresh signed price for the transaction instead of reusing the display price.
 - Wallets: Phantom and Solflare adapters, plus any Wallet Standard wallet that announces itself.
@@ -188,7 +188,7 @@ It does not send anything without `--send`; by default it only prints what it wo
 - **Funds**: the pot sits in a vault owned by the league PDA. Payments are recorded before transfer, floor rounding leaves dust in the vault, and survivors can never be paid more than the distributable pot.
 - **Prices**: signed by Pyth Pro's trusted signers, verified on chain with the same-bytes check, and bound by age, lag and skew windows, so a stale or hindsight price is rejected.
 - **Permissionless progress**: starting, liquidating, checkpointing and resolving need no special wallet.
-- **Keys**: the Pyth key and the RPC provider key live only in server environment variables.
+- **Keys**: the Pyth key and the Helius key live only in server environment variables.
 
 ## 12. Known limitations
 
