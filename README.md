@@ -8,7 +8,7 @@ Everyone buys in with 10 mUSDC and gets the same 10,000 chips. You can trade SOL
 | --- | --- |
 | Live site (devnet, play money) | <https://perpathon.vercel.app> |
 | Demo video | <https://youtu.be/9IAOceq9GSU> |
-| Technical video | <https://youtu.be/TLx9Na9VcH8> |
+| Technical video | <https://youtu.be/CuuGgdSgdJY> |
 | Program on Solana Explorer | [`2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq`](https://explorer.solana.com/address/2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq?cluster=devnet) |
 | A settled race, with its resolved markets | Sprint 6110, a full-size test race: league [`84z22YJSxqwDrqTZdSukz77woXNty4XWQ47WVeXEV7WQ`](https://explorer.solana.com/address/84z22YJSxqwDrqTZdSukz77woXNty4XWQ47WVeXEV7WQ?cluster=devnet) ([on the site](https://perpathon.vercel.app/league/84z22YJSxqwDrqTZdSukz77woXNty4XWQ47WVeXEV7WQ)). Survival markets the program resolved: [`56d38e3a…QibKY`](https://explorer.solana.com/address/56d38e3aicVh61DLoh1rcZqnZrVTypNhBxFGRo8QibKY?cluster=devnet) and [`HPZiHNxS…xvE`](https://explorer.solana.com/address/HPZiHNxSpsh3hmiELZg3ZAu1SG8LRM1bkVzXLszi6xvE?cluster=devnet) (survivors), [`D7gd3ESR…hxo3s`](https://explorer.solana.com/address/D7gd3ESRRNhr4NL8YfXgFcuRrMM2tFhjKjSJgidhxo3s?cluster=devnet) (a runner who was cut) |
 | Stats of everything that ran | `/stats` on the live site |
