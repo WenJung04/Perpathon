@@ -53,7 +53,7 @@ Runners claim their own payouts from their own wallets. Our bots did not claim i
 | | |
 | --- | --- |
 | Program (Rust, Anchor) | 11 instructions, 2,913 lines of source and 4,247 lines of tests; 114 test functions, including LiteSVM tests that load the same SBPFv3 binary that is deployed |
-| Website (Next.js, no database) | 7,291 lines of TypeScript and 7,585 lines of tests; 769 tests; light and dark mode; pages for the lobby, each race and `/stats`; four server routes (price, RPC relay, faucet, history) |
+| Website (Next.js, no database) | 7,342 lines of TypeScript and 7,623 lines of tests; 772 tests; light and dark mode; pages for the lobby, each race and `/stats`; four server routes (price, RPC relay, faucet, history) |
 | Client package | 68 tests |
 | Keeper and scripts | 110 tests; the keeper starts races, runs checkpoints, liquidates, creates and seeds the markets, resolves them, takes the seed liquidity back, claims the fee and sweeps |
 | Time | More than 90 commits since 3 Dec 2026; everything here was written for this hackathon |
