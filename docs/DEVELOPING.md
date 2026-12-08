@@ -168,14 +168,13 @@ One Vercel project, **Root Directory `app`**. The app imports the workspace pack
 2. From the repo root: `vercel link`. Create a new project (say `perpathon`) and answer `app` to "In which directory is your code located?". The CLI writes `.vercel/` (git-ignored).
 3. In the dashboard (Settings > Environment Variables) add `PYTH_API_KEY` and `RPC_UPSTREAM_URL` (mark both Sensitive) for Production and Preview, then Settings > General > Node.js Version: 24.x.
 4. `vercel` from the repo root makes a Preview deployment and prints its URL; `vercel --prod` makes the production one. Preview URLs sit behind Vercel Authentication by default (Settings > Deployment Protection), so friends need the production domain or protection switched off.
-5. Check it: open `<url>/api/price` (JSON with `messageHex` and three prices), then follow [demo-checklist.md](demo-checklist.md).
+5. Check it: open `<url>/api/price` (JSON with `messageHex` and three prices).
 
 If the build fails with `Can't resolve '@perpathon/client'`, the install did not run at the repo root: set the project's Install Command to `cd .. && npm ci`.
 
 ### Run a Sprint
 
-A Sprint is 4 checkpoints, 10 minutes apart. Create it on the website with the same wallet as the keeper's `KEYPAIR_PATH` (import that keypair into Phantom or Solflare), because only the creator wallet can make survival markets, claim the creator fee and sweep. Then start the keeper during registration (markets are not created once a race is live) as described in The keeper above: `npm run keeper -- --league <pk> --once` for a dry run, `npm run keeper -- --league <pk> --send` to run it. [demo-checklist.md](demo-checklist.md) has the full check of the deployed site and the shot list for the demo video.
-
+A Sprint is 4 checkpoints, 10 minutes apart. Create it on the website with the same wallet as the keeper's `KEYPAIR_PATH` (import that keypair into Phantom or Solflare), because only the creator wallet can make survival markets, claim the creator fee and sweep. Then start the keeper during registration (markets are not created once a race is live) as described in The keeper above: `npm run keeper -- --league <pk> --once` for a dry run, `npm run keeper -- --league <pk> --send` to run it.
 ## Upgradeability
 
 The program is deployed upgradeable on devnet, and the deploy wallet holds the upgrade authority. "No admin over outcomes" is a property of the deployed code: no instruction lets anyone, the league creator included, override a league result or a spectator market's resolution. It holds only as long as that code is the code that runs. A mainnet version would freeze the upgrade authority (`solana program set-upgrade-authority <PROGRAM_ID> --final`) or put it under a multisig.

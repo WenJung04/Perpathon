@@ -2,7 +2,7 @@
 
 How the system works, end to end. Checked against the code on 7 Dec 2026 (program `2GzUApfadEVe7pDQsm4we1oKt2r6HkgdSMkAQiYA3pVq` on devnet). The diagrams are [Mermaid](https://mermaid.js.org/) text: GitHub draws them, and you can edit them in place or preview them at mermaid.live.
 
-For setup and deployment see [DEVELOPING.md](DEVELOPING.md). For the original design reasoning see [the design spec](superpowers/specs/2026-12-04-perpathon-design.md).
+For setup and deployment see [DEVELOPING.md](DEVELOPING.md).
 
 ## 1. The idea in one paragraph
 
