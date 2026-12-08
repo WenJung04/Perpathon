@@ -428,6 +428,49 @@ html[data-theme="light"] {
 }
 
 /*
+ * The open positions table (components/league/Positions.tsx). Where there is not room for six columns (a phone, or a narrow
+ * desktop column) each row turns into a two-column card with the column name above each value.
+ */
+.positions {
+  container-type: inline-size;
+}
+
+.positions td {
+  padding: 0.75rem 0.75rem 0.25rem 0;
+}
+
+.positions td:last-child {
+  padding-right: 0;
+}
+
+@container (max-width: 579px) {
+  .positions thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .positions tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-top: 1px solid var(--color-line);
+    padding: 0.5rem 0;
+  }
+  .positions td {
+    padding: 0.375rem 0;
+    text-align: left;
+  }
+  .positions td::before {
+    content: attr(data-label);
+    display: block;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    color: var(--color-muted);
+  }
+}
+
+/*
  * The lobby's "Built with" strip (components/lobby/BuiltWith.tsx): two identical lists in one track, moved left by half of
  * the track's width, so the loop has no seam. Each list ends with the same gap that separates its items.
  */

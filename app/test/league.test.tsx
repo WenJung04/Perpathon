@@ -74,6 +74,7 @@ import { JoinPanel } from "@/components/league/JoinPanel";
 import { Leaderboard } from "@/components/league/Leaderboard";
 import { RaceView } from "@/components/league/RaceView";
 import { TradeTicket } from "@/components/league/TradeTicket";
+import { Positions } from "@/components/league/Positions";
 import { YourRace } from "@/components/league/YourRace";
 import type { FinishSlotProps, MarketsSlotProps } from "@/components/league/slots";
 import type { ChainClock } from "@/lib/hooks/useChainClock";
@@ -377,16 +378,22 @@ describe("league page: LIVE", () => {
     expect(follows(timer, yours)).toBe(true);
     expect(follows(yours, trade)).toBe(true);
     expect(follows(trade, board)).toBe(true);
+    // the open positions sit right above the leaderboard, after the ticket
+    const positions = screen.getByRole("heading", { name: "Positions" });
+    expect(follows(trade, positions)).toBe(true);
+    expect(follows(positions, board)).toBe(true);
   });
 
   it("shows the runner's rank, chips and positions, and no join panel", () => {
     render(<LeaguePage />);
     const yours = screen.getByRole("region", { name: "Your race" });
     expect(yours).toHaveTextContent("Rank 8 of 16, 10,500 chips");
-    expect(within(yours).getByText("SOL long 14.2 at $80.00")).toBeInTheDocument();
-    expect(within(yours).getByText("BTC short 0.02 at $52,000")).toBeInTheDocument();
-    expect(within(yours).getByText("+284.0")).toBeInTheDocument();
-    expect(within(yours).getByText("+40.0")).toBeInTheDocument();
+    const positions = screen.getByRole("region", { name: "Positions" });
+    const [, sol, btc] = within(positions).getAllByRole("row");
+    expect(sol).toHaveTextContent("SOL");
+    expect(sol).toHaveTextContent("+284.0");
+    expect(btc).toHaveTextContent("BTC");
+    expect(btc).toHaveTextContent("+40.0");
     expect(screen.queryByRole("button", { name: /^Join for/ })).not.toBeInTheDocument();
   });
 
@@ -396,6 +403,7 @@ describe("league page: LIVE", () => {
     expect(screen.getByText("You are watching this race. Only runners can trade.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Open (long|short)/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Your race" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Positions" })).not.toBeInTheDocument();
   });
 
   it("tells a runner who is out that they are out", () => {
@@ -1002,28 +1010,64 @@ describe("YourRace", () => {
   const league = liveLeague();
   const mine = league.players[7];
   const rows = rankSlots(league, MARKS);
-  const view = (over: Partial<Parameters<typeof YourRace>[0]> = {}) => {
+  const view = (over: Partial<Parameters<typeof YourRace>[0]> = {}) =>
+    render(<YourRace slot={mine} row={rows.find((r) => r.slot === 7)!} rankedCount={16} marks={MARKS} maintBps={league.maintBps} {...over} />);
+
+  it("shows the bib, rank and chips, and leaves the positions to their own table", () => {
+    view();
+    expect(screen.getByRole("heading", { name: "Your race" })).toBeInTheDocument();
+    expect(screen.getByText("008")).toBeInTheDocument();
+    expect(screen.getByText("Rank 8 of 16, 10,500 chips")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Close/ })).not.toBeInTheDocument();
+  });
+
+  it("shows what the whole book is exposed to", () => {
+    const held = liveLeague({}, liveRunners({ 7: { cash: chips(5_000), positions: { ...FLAT, SOL: { size: 100n * E6, entry: 100n * E6 } } } }));
+    view({ slot: held.players[7], row: rankSlots(held, MARKS).find((r) => r.slot === 7)! });
+    expect(screen.getByText(/^Exposure 10,000 chips, 2\.0x your chips/)).toBeInTheDocument();
+    expect(screen.getByText(/Liquidated if your chips fall under 2\.5% of that\./)).toBeInTheDocument();
+  });
+
+  it("warns a runner who can be liquidated", () => {
+    const risky = liveLeague({}, liveRunners({ 7: { cash: chips(-1_800) } }));
+    view({ slot: risky.players[7], row: rankSlots(risky, MARKS).find((r) => r.slot === 7)! });
+    expect(screen.getByText("You are under the margin. Anyone can liquidate you now.")).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("Positions", () => {
+  const league = liveLeague();
+  const mine = league.players[7];
+  const view = (over: Partial<Parameters<typeof Positions>[0]> = {}) => {
     const p = {
       address: Keypair.generate().publicKey,
       slot: mine,
-      row: rows.find((r) => r.slot === 7)!,
-      rankedCount: 16,
       marks: MARKS as Marks | null,
       maintBps: league.maintBps,
       clock: clockNow(),
       onChanged: vi.fn(),
       ...over,
     };
-    return { p, ...render(<YourRace {...p} />) };
+    return { p, ...render(<Positions {...p} />) };
   };
+  const bodyRows = () => screen.getAllByRole("row").slice(1);
   beforeEach(() => asWallet(mine));
 
-  it("shows the bib, rank, chips and one line per open position", () => {
+  it("is a table with one row per open position", () => {
     view();
-    expect(screen.getByRole("heading", { name: "Your race" })).toBeInTheDocument();
-    expect(screen.getByText("008")).toBeInTheDocument();
-    expect(screen.getByText("Rank 8 of 16, 10,500 chips")).toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Market", "Size", "Open price", "Current / Liq. price", "PnL", "Action"]);
+    const [sol, btc] = bodyRows();
+    expect(bodyRows()).toHaveLength(2);
+    expect(sol).toHaveTextContent(/SOL\s*Long/);
+    expect(sol).toHaveTextContent("14.2 SOL");
+    expect(sol).toHaveTextContent("1,420 chips");
+    expect(sol).toHaveTextContent("$80.00");
+    expect(sol).toHaveTextContent("+284.0");
+    expect(btc).toHaveTextContent(/BTC\s*Short/);
+    expect(btc).toHaveTextContent("0.02 BTC");
+    expect(btc).toHaveTextContent("$52,000");
+    expect(btc).toHaveTextContent("+40.0");
   });
 
   it("closes a long with a sell of the whole position, on the default price window", async () => {
@@ -1057,39 +1101,33 @@ describe("YourRace", () => {
   it("says there are no open positions when flat", () => {
     view({ slot: slot(7, { cash: chips(10_500) }) });
     expect(screen.getByText("No open positions yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
-  it("shows what each position is worth now, its gain on the position, and how far away its liquidation price is", () => {
-    // 100 SOL bought at 100 with 5,000 chips left: 10,000 chips of exposure on 5,000 chips, 2x.
+  it("shows the current price, the gain on the position, and how far away the liquidation price is", () => {
+    // 100 SOL bought at 100 with 5,000 chips left. equity(p) = 5,000 + 100 (p - 100) falls to 2.5% of 100 p at p = 5,000 / 97.5
     const held = liveLeague({}, liveRunners({ 7: { cash: chips(5_000), positions: { ...FLAT, SOL: { size: 100n * E6, entry: 100n * E6 } } } }));
-    view({ slot: held.players[7], row: rankSlots(held, MARKS).find((r) => r.slot === 7)! });
-    const item = screen.getByRole("listitem");
-    expect(item).toHaveTextContent("Now $100.00, 0.0% on the position");
-    // equity(p) = 5,000 + 100 (p - 100) falls to 2.5% of 100 p at p = 5,000 / 97.5
-    expect(item).toHaveTextContent("Liquidation $51.28, 48.7% below the price now");
-    expect(screen.getByText(/^Exposure 10,000 chips, 2\.0x your chips/)).toBeInTheDocument();
-    expect(screen.getByText(/Liquidated if your chips fall under 2\.5% of that\./)).toBeInTheDocument();
+    view({ slot: held.players[7] });
+    const [row] = bodyRows();
+    expect(row).toHaveTextContent("$100.00");
+    expect(row).toHaveTextContent("0.0%");
+    expect(row).toHaveTextContent("$51.28");
+    expect(row).toHaveTextContent("48.7% below");
   });
 
-  it("shows the gain on a short in the short's favour, and its liquidation price above the market", () => {
+  it("shows a short's gain in its favour and its liquidation price above the market", () => {
     view();
-    const [, shortItem] = screen.getAllByRole("listitem");
-    // BTC short 0.02 sold at 52,000, now 50,000: 2,000 per coin in the runner's favour, 3.8% of the entry price
-    expect(shortItem).toHaveTextContent("Now $50,000, +3.8% on the position");
-    expect(shortItem).toHaveTextContent(/Liquidation \$559,\d{3}, [\d,]+% above the price now/);
+    const [, short] = bodyRows();
+    expect(short).toHaveTextContent("$50,000");
+    expect(short).toHaveTextContent("+3.8%");
+    expect(short).toHaveTextContent(/\$559,\d{3}/);
+    expect(short).toHaveTextContent(/[\d,]+% above/);
   });
 
-  it("says so when a position has no liquidation price (the chips cover even a fall to zero)", () => {
+  it("says None when a position has no liquidation price (the chips cover even a fall to zero)", () => {
     view();
-    const [longItem] = screen.getAllByRole("listitem");
-    expect(longItem).toHaveTextContent("No liquidation price at this size");
-  });
-
-  it("warns a runner who can be liquidated", () => {
-    const risky = liveLeague({}, liveRunners({ 7: { cash: chips(-1_800) } }));
-    const riskyRows = rankSlots(risky, MARKS);
-    view({ slot: risky.players[7], row: riskyRows.find((r) => r.slot === 7)! });
-    expect(screen.getByText("You are under the margin. Anyone can liquidate you now.")).toBeInTheDocument();
+    const [long] = bodyRows();
+    expect(long).toHaveTextContent("None");
   });
 });
 
