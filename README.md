@@ -37,7 +37,7 @@ Everyone buys in with 10 mUSDC and gets the same 10,000 chips. You can trade SOL
 ## How a race works
 
 1. **Create or join.** Anyone creates a race on the website (a **Sprint** has 4 checkpoints 10 minutes apart, a **Marathon** has them 24 hours apart). Joining costs 10 mUSDC for 10,000 chips. A race needs 2 to 48 runners; with fewer it is cancelled and everyone is refunded.
-2. **Trade.** SOL, BTC and ETH perps, long or short, up to 20x of your equity, 5 bps taker fee. A runner is liquidated (and out) when equity falls under 2.5% of notional.
+2. **Trade.** SOL, BTC and ETH perps, long or short, up to 20x of your equity, 5 bps taker fee. A runner is liquidated (and out) when equity falls under 2.5% of notional (a per-race setting: our earlier test races, the one in the demo video included, used 5%).
 3. **Checkpoints.** At each one: liquidated runners are already out; runners who traded less than 10,000 chips of notional in the stage are cut first; then the bottom 25% by equity are cut (at least one, never the last survivor).
 4. **Finish.** After the last checkpoint the survivors split the pot, less the creator's 5%, in proportion to final equity. Each runner claims their own payout.
 5. **Bet.** For the first 8 runners to join, the program opens a pm-AMM market "Will this runner survive?" at a starting price of 0.75^checkpoints (about 32% YES for 4 checkpoints). Anyone can buy YES or NO. When the race ends the program settles the market from that runner's status.
