@@ -17,6 +17,7 @@ import { RaceClock } from "./RaceClock";
 import { RaceHeader } from "./RaceHeader";
 import { RACE_SLOTS, type RaceContext, type RaceSlots } from "./slots";
 import { TradeTicket } from "./TradeTicket";
+import { Positions } from "./Positions";
 import { YourRace } from "./YourRace";
 
 /** Runners that are not racing (registration, finished, cancelled) hold their value in cash, so no price is needed to rank them. */
@@ -27,7 +28,7 @@ const NO_MARKS: Marks = { SOL: 0n, BTC: 0n, ETH: 0n };
  * leaderboard, the course, markets); `.race-layout` puts them in the Main artboard's two columns from 1024 px up.
  *
  * - REGISTRATION: JoinPanel, the registered runners, markets; at the start time CrankBar offers "Start the race".
- * - LIVE: RaceClock, CourseLine, Leaderboard, TradeTicket, YourRace, markets, CrankBar (checkpoint, liquidations).
+ * - LIVE: RaceClock, CourseLine, Leaderboard, TradeTicket, YourRace, Positions, markets, CrankBar (checkpoint, liquidations).
  * - FINISHED: the final leaderboard, with the `finish` and `markets` slots for Task 6b.
  * - CANCELLED: the refund.
  */
@@ -85,7 +86,7 @@ export function RaceView({
       )}
 
       {live && me?.status === "ALIVE" && myRow && marks && (
-        <YourRace address={address} slot={me} row={myRow} rankedCount={rankedCount} marks={marks} maintBps={league.maintBps} clock={clock} onChanged={onChanged} />
+        <YourRace slot={me} row={myRow} rankedCount={rankedCount} marks={marks} maintBps={league.maintBps} />
       )}
       {/* Before the chart in the page: on a phone the columns stack in this order, and Join is the action that matters. The desktop grid places both by area. */}
       {league.status === "REGISTRATION" && <JoinPanel address={address} league={league} nowSecs={nowSecs} funds={funds} onJoined={onChanged} />}
@@ -112,7 +113,15 @@ export function RaceView({
       {waiting ? (
         <p className="area-board m-0 rounded-2xl bg-panel p-6 text-body">Waiting for prices</p>
       ) : (
-        league.status !== "CANCELLED" && <Leaderboard rows={rows} league={league} me={wallet.publicKey ?? null} nowSecs={nowSecs} />
+        league.status !== "CANCELLED" && (
+          // One grid cell for both, so the positions sit right above the leaderboard.
+          <div className="area-board flex min-w-0 flex-col gap-6">
+            {live && me?.status === "ALIVE" && marks && (
+              <Positions address={address} slot={me} marks={marks} maintBps={league.maintBps} clock={clock} onChanged={onChanged} />
+            )}
+            <Leaderboard rows={rows} league={league} me={wallet.publicKey ?? null} nowSecs={nowSecs} />
+          </div>
+        )
       )}
 
       {league.status !== "CANCELLED" && <CourseLine league={league} nowSecs={nowSecs} />}
